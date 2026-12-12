@@ -457,6 +457,13 @@ pub fn validate_payload_path(path: &str) -> Result<()> {
     if path.is_empty() || path.len() > 512 {
         return Err(personalos_common::Error::Invalid("empty or oversized path".into()));
     }
+    // Windows-style separators and drive prefixes are rejected on every
+    // platform: a package may be built on a host where they would escape.
+    if path.contains('\\') || path.contains(':') {
+        return Err(personalos_common::Error::Invalid(format!(
+            "path '{path}' in package must be relative and use '/' separators"
+        )));
+    }
     let p = Path::new(path);
     if p.is_absolute() {
         return Err(personalos_common::Error::Invalid(format!(

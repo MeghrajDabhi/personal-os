@@ -95,28 +95,45 @@ def find_pvd(image: Path, size: int) -> tuple[int, bytes]:
     raise LayoutError("ISO9660 primary volume descriptor not found in the first 96 sectors")
 
 
-def check_el_torito(image: Path, pvd: bytes, partitions: list[dict], iso_base: int, size: int) -> None:
+def check_el_torito(image: Path, partitions: list[dict], iso_base: int, size: int) -> None:
     """El Torito addresses are relative to the start of the ISO filesystem, which
     -partition_offset 16 places at sector 64 rather than at byte 0."""
-    catalog_lba = struct.unpack_from("<I", pvd, 71)[0]
-    if catalog_lba == 0:
-        raise LayoutError("ISO9660 volume descriptor does not reference an El Torito catalog")
+    # The catalog pointer lives in the Boot Record volume descriptor (type 0),
+    # not in the primary volume descriptor.
+    descriptor_offset = iso_base + 17 * 2048
+    check(descriptor_offset + 2048 <= size, "El Torito volume descriptor lies outside the image")
+    descriptor = read_at(image, descriptor_offset, 2048)
+    check(
+        descriptor[0] == 0x00 and b"EL TORITO SPECIFICATION" in descriptor[7:40],
+        "El Torito boot record volume descriptor is missing (sector 17)",
+    )
+    catalog_lba = struct.unpack_from("<I", descriptor, 71)[0]
+    check(catalog_lba != 0, "the El Torito boot record does not reference a boot catalog")
 
-    catalog_offset = iso_base + catalog_lba * 2048
-    check(catalog_offset + 64 <= size, "El Torito boot catalog lies outside the image")
-    catalog = read_at(image, catalog_offset, 64)
-    check(len(catalog) == 64, "El Torito boot catalog is truncated")
+    # xorriso addresses the catalog relative to the ISO filesystem; some tools
+    # write whole-image offsets. Accept whichever reading yields a well-formed
+    # validation entry (header 0x01 and the 0x55AA sentinel).
+    candidates_offsets = [iso_base + catalog_lba * 2048, catalog_lba * 2048]
+    catalog = b""
+    catalog_offset = candidates_offsets[0]
+    for offset in candidates_offsets:
+        if offset + 64 > size:
+            continue
+        candidate = read_at(image, offset, 64)
+        if candidate[0] == 0x01 and candidate[30:32] == b"\x55\xaa":
+            catalog, catalog_offset = candidate, offset
+            break
+    else:
+        catalog = read_at(image, candidates_offsets[0], 64) if candidates_offsets[0] + 64 <= size else b""
+        raise LayoutError(
+            "no well-formed El Torito validation entry at byte "
+            f"{candidates_offsets[0]} ({catalog[:64].hex()}) or at byte "
+            f"{candidates_offsets[1]}"
+        )
+
     print(
         f"  ISO base {iso_base}, El Torito catalog LBA {catalog_lba} "
         f"(byte {catalog_offset}), first 64 bytes: {catalog.hex()}"
-    )
-    check(
-        catalog[0] == 0x01,
-        f"El Torito validation entry is missing: {catalog[:32].hex()}",
-    )
-    check(
-        catalog[30:32] == b"\x55\xaa",
-        f"El Torito validation entry is malformed: {catalog[:32].hex()}",
     )
     platform = catalog[1]
     check(platform == 0xEF, f"El Torito platform id is 0x{platform:02x}, expected 0xEF (EFI)")
@@ -196,7 +213,7 @@ def main() -> int:
         check(volume_blocks * block_size <= size,
               f"ISO9660 claims {volume_blocks * block_size} bytes, image has {size}")
 
-        check_el_torito(args.iso, pvd, partitions, iso_base, size)
+        check_el_torito(args.iso, partitions, iso_base, size)
     except LayoutError as error:
         print(f"error: {args.iso.name}: {error}", file=sys.stderr)
         return 1

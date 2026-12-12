@@ -80,7 +80,7 @@ impl RulePlanner {
     pub fn plan(&self, store: &Store, request: &str) -> Option<Plan> {
         let normalized = normalize(request);
 
-        if normalized.contains("theme") {
+        if normalized.contains("theme") || normalized.contains("icon") {
             if let Some(name) = extract_value(&normalized, "theme") {
                 let content = serde_json::json!({
                     "name": name,

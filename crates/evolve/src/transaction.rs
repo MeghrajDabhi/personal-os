@@ -454,6 +454,13 @@ pub fn safe_relative(path: &str) -> Result<()> {
     if path.len() > 1024 {
         return Err(Error::Invalid("path is too long".into()));
     }
+    // Windows-style separators and drive prefixes are rejected on every
+    // platform: a plan may be authored on a host where they would escape.
+    if path.contains('\\') || path.contains(':') {
+        return Err(Error::Invalid(format!(
+            "path '{path}' must be relative and use '/' separators"
+        )));
+    }
     let candidate = Path::new(path);
     if candidate.is_absolute() {
         return Err(Error::Invalid(format!("path '{path}' must be relative")));
