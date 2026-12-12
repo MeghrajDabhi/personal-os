@@ -151,11 +151,11 @@ impl<'a> Canvas<'a> {
         };
         let s = scale.max(1);
         for (row, bits) in rows.iter().enumerate() {
-            for col in 0..5 {
+            for col in 0..5i32 {
                 if bits & (1 << (4 - col)) != 0 {
                     self.rect(
                         x + (col * s) as f32,
-                        y + (row * s) as f32,
+                        y + (row as i32 * s) as f32,
                         s as f32,
                         s as f32,
                         color,

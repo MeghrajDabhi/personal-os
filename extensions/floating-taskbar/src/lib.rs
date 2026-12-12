@@ -10,12 +10,11 @@ pub mod draw;
 pub mod font;
 
 use nova_ext_proto::{
-    Action, InputEvent, Launcher, Permissions, SystemStatus, KEY_ENTER, KEY_ESCAPE, KEY_LEFT,
-    KEY_RIGHT, KEY_TAB,
+    Action, InputEvent, Launcher, Permissions, SystemStatus, KEY_DOWN, KEY_ENTER, KEY_ESCAPE,
+    KEY_LEFT, KEY_RIGHT, KEY_TAB, KEY_UP,
 };
 use nova_ext_sdk::{FrameCtx, HelloInfo};
 use nova_ext_sdk::Extension;
-use nova_ext_proto::KEY_UP;
 
 use crate::anim::{Anim, Phase, IDLE_MS};
 use crate::draw::{alpha_energy, Canvas, Rgba};

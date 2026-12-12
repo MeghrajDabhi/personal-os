@@ -46,6 +46,12 @@ fn usage() {
     );
 }
 
+fn take(args: &[String], index: usize, flag: &str) -> Result<String, String> {
+    args.get(index + 1)
+        .cloned()
+        .ok_or_else(|| format!("{flag} needs a value"))
+}
+
 fn parse_headless(args: &[String]) -> Result<headless::Options, String> {
     let mut options = headless::Options {
         extension: PathBuf::new(),
@@ -61,44 +67,41 @@ fn parse_headless(args: &[String]) -> Result<headless::Options, String> {
     let mut i = 0;
     while i < args.len() {
         let flag = args[i].as_str();
-        let value = |i: usize| -> Result<&String, String> {
-            args.get(i + 1).ok_or_else(|| format!("{flag} needs a value"))
-        };
         match flag {
             "--extension" => {
-                options.extension = PathBuf::from(value(i)?);
+                options.extension = PathBuf::from(take(args, i, flag)?);
                 i += 1;
             }
             "--frames" => {
-                options.frames = value(i)?
+                options.frames = take(args, i, flag)?
                     .parse()
                     .map_err(|_| "--frames must be a number".to_string())?;
                 i += 1;
             }
             "--events" => {
-                options.events = Some(PathBuf::from(value(i)?));
+                options.events = Some(PathBuf::from(take(args, i, flag)?));
                 i += 1;
             }
             "--out" => {
-                options.out = Some(PathBuf::from(value(i)?));
+                options.out = Some(PathBuf::from(take(args, i, flag)?));
                 i += 1;
             }
             "--summary" => {
-                options.summary = Some(PathBuf::from(value(i)?));
+                options.summary = Some(PathBuf::from(take(args, i, flag)?));
                 i += 1;
             }
             "--snapshot-every" => {
-                options.snapshot_every = value(i)?
+                options.snapshot_every = take(args, i, flag)?
                     .parse()
                     .map_err(|_| "--snapshot-every must be a number".to_string())?;
                 i += 1;
             }
             "--permissions" => {
-                options.permissions = Some(PathBuf::from(value(i)?));
+                options.permissions = Some(PathBuf::from(take(args, i, flag)?));
                 i += 1;
             }
             "--screen" => {
-                let raw = value(i)?;
+                let raw = take(args, i, flag)?;
                 let (w, h) = raw
                     .split_once('x')
                     .ok_or_else(|| "--screen must look like 1920x1080".to_string())?;
