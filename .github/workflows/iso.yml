@@ -89,6 +89,11 @@ jobs:
       - name: Build Rust services (static, musl)
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          # ring (used by rustls inside ureq) compiles C: point the cc crate at
+          # Ubuntu's musl wrapper instead of a non-existent
+          # x86_64-unknown-linux-musl-gcc.
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          AR_x86_64_unknown_linux_musl: ar
         run: |
           set -euo pipefail
           cargo build --release --target x86_64-unknown-linux-musl \
