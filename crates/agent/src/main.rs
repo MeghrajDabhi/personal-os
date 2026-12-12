@@ -94,7 +94,7 @@ fn run(raw_args: &[String]) -> Result<()> {
             let sub = args.get(1).map(String::as_str).unwrap_or_else(|| usage());
             match sub {
                 "add" => {
-                    let kind = match value(args, "--kind").as_deref() {
+                    let kind = match value(&args, "--kind").as_deref() {
                         Some("anthropic") => ProviderKind::Anthropic,
                         Some("openai_compatible") | Some("openai") | None => {
                             ProviderKind::OpenAiCompatible
@@ -106,12 +106,12 @@ fn run(raw_args: &[String]) -> Result<()> {
                         }
                     };
                     let provider = ProviderConfig {
-                        id: value(args, "--id").ok_or_else(|| Error::Invalid("--id is required".into()))?,
-                        name: value(args, "--name").unwrap_or_else(|| "Provider".into()),
+                        id: value(&args, "--id").ok_or_else(|| Error::Invalid("--id is required".into()))?,
+                        name: value(&args, "--name").unwrap_or_else(|| "Provider".into()),
                         kind,
-                        endpoint: value(args, "--endpoint")
+                        endpoint: value(&args, "--endpoint")
                             .ok_or_else(|| Error::Invalid("--endpoint is required".into()))?,
-                        model: value(args, "--model")
+                        model: value(&args, "--model")
                             .ok_or_else(|| Error::Invalid("--model is required".into()))?,
                     };
                     let id = provider.id.clone();
@@ -142,14 +142,14 @@ fn run(raw_args: &[String]) -> Result<()> {
                     }
                 }
                 "use" => {
-                    let id = positional(args, 2).ok_or_else(|| Error::Invalid("missing provider id".into()))?;
+                    let id = positional(&args, 2).ok_or_else(|| Error::Invalid("missing provider id".into()))?;
                     config.get(&id)?;
                     config.active = Some(id.clone());
                     config.save(&root)?;
                     println!("active provider: {id}");
                 }
                 "remove" => {
-                    let id = positional(args, 2).ok_or_else(|| Error::Invalid("missing provider id".into()))?;
+                    let id = positional(&args, 2).ok_or_else(|| Error::Invalid("missing provider id".into()))?;
                     config.remove(&id)?;
                     config.save(&root)?;
                     let deleted = credentials.delete(&id)?;
@@ -162,7 +162,7 @@ fn run(raw_args: &[String]) -> Result<()> {
             let sub = args.get(1).map(String::as_str).unwrap_or_else(|| usage());
             match sub {
                 "set" => {
-                    let id = positional(args, 2).ok_or_else(|| Error::Invalid("missing provider id".into()))?;
+                    let id = positional(&args, 2).ok_or_else(|| Error::Invalid("missing provider id".into()))?;
                     config.get(&id)?;
                     eprintln!("Paste the API key and press Enter (it is not echoed into the terminal history):");
                     let mut key = String::new();
@@ -171,7 +171,7 @@ fn run(raw_args: &[String]) -> Result<()> {
                     println!("credential stored for '{id}' in the root-only credential store");
                 }
                 "delete" => {
-                    let id = positional(args, 2).ok_or_else(|| Error::Invalid("missing provider id".into()))?;
+                    let id = positional(&args, 2).ok_or_else(|| Error::Invalid("missing provider id".into()))?;
                     let deleted = credentials.delete(&id)?;
                     println!("credential deleted: {deleted}");
                 }
@@ -179,7 +179,7 @@ fn run(raw_args: &[String]) -> Result<()> {
             }
         }
         "test" => {
-            let provider = match positional(args, 1) {
+            let provider = match positional(&args, 1) {
                 Some(id) => config.get(&id)?.clone(),
                 None => config.active_provider()?.clone(),
             };
@@ -192,7 +192,7 @@ fn run(raw_args: &[String]) -> Result<()> {
             );
         }
         "plan" => {
-            let request = positional(args, 1)
+            let request = positional(&args, 1)
                 .ok_or_else(|| Error::Invalid("missing request text".into()))?;
             let provider = config.active_provider()?.clone();
             let key = credentials.get(&provider.id)?;

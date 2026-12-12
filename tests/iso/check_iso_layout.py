@@ -107,13 +107,16 @@ def check_el_torito(image: Path, pvd: bytes, partitions: list[dict], iso_base: i
     catalog = read_at(image, catalog_offset, 64)
     check(len(catalog) == 64, "El Torito boot catalog is truncated")
     check(catalog[0] == 0x01, "El Torito validation entry is missing")
+    check(catalog[30:32] == b"\x55\xaa", "El Torito validation entry checksum sentinel is missing")
+    platform = catalog[1]
+    check(platform == 0xEF, f"El Torito platform id is 0x{platform:02x}, expected 0xEF (EFI)")
 
     descriptor = read_at(image, iso_base + 17 * 2048, 2048)
     check(b"EL TORITO SPECIFICATION" in descriptor, "El Torito volume descriptor is missing")
 
     entry = catalog[32:64]
-    platform = entry[1]
-    check(platform == 0xEF, f"first El Torito entry platform is 0x{platform:02x}, expected 0xEF (EFI)")
+    check(entry[0] == 0x88, f"El Torito default entry is not bootable (indicator 0x{entry[0]:02x})")
+    check(entry[1] == 0x00, f"El Torito default entry uses emulation mode 0x{entry[1]:02x}, expected none")
     load_rba = struct.unpack_from("<I", entry, 8)[0]
     # xorriso addresses El Torito load segments in whole-image sectors, while
     # other tools use ISO-filesystem-relative sectors; accept either reading.
