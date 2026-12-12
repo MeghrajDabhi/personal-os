@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 SECTOR = 512
-ESP_GUID = bytes.fromhex("28732ac1f881d211ba4b00a0c93ec93b")  # C12A7328-F81F-11D2-BA4B-00A0C93EC93B, on disk
+ESP_GUID = bytes.fromhex("28732ac11ff8d211ba4b00a0c93ec93b")  # C12A7328-F81F-11D2-BA4B-00A0C93EC93B, on disk
 
 
 class LayoutError(Exception):
@@ -142,6 +142,12 @@ def main() -> int:
 
     try:
         partitions = parse_gpt(head)
+        for partition in partitions:
+            if partition["last_lba"] * SECTOR > size:
+                raise LayoutError(
+                    f"GPT partition {partition['index']} ends at byte "
+                    f"{partition['last_lba'] * SECTOR}, past the end of the {size}-byte image"
+                )
         esp = [p for p in partitions if p["type"] == ESP_GUID]
         check(
             bool(esp),
