@@ -202,15 +202,15 @@ mod tests {
 
     #[test]
     fn rounded_rect_covers_center_and_leaves_outside_clear() {
-        let mut buf = vec![0u8; 40 * 40 * 4];
+        let size = 40usize;
+        let mut buf = vec![0u8; size * size * 4];
         {
-            let mut canvas = Canvas::new(40, 40, &mut buf);
+            let mut canvas = Canvas::new(size as u32, size as u32, &mut buf);
             canvas.rounded_rect(5.0, 5.0, 30.0, 30.0, 8.0, Rgba::new(255, 255, 255, 255));
         }
-        let center = ((20 * 40 + 20) * 4 + 3) as usize;
-        let corner = ((0 * 40 + 0) * 4 + 3) as usize;
-        assert_eq!(buf[center], 255);
-        assert_eq!(buf[corner], 0);
+        let index = |x: usize, y: usize| (y * size + x) * 4 + 3;
+        assert_eq!(buf[index(20, 20)], 255);
+        assert_eq!(buf[index(0, 0)], 0);
     }
 
     #[test]
