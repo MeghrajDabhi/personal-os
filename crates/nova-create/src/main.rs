@@ -28,7 +28,7 @@ fn main() {
         "inspect" => engine::inspect(&options.repo).map(|value| print_json(&value)),
         "plan" => {
             let Some(id) = options.id.clone() else {
-                return fail("plan needs --id");
+                fail("plan needs --id");
             };
             engine::plan(&options.repo, &id, &options.request).map(|value| print_json(&value))
         }
@@ -36,7 +36,7 @@ fn main() {
         "list" | "status" => list(&options),
         "activate" => activate(&options),
         "rollback" => rollback(&options),
-        other => return fail(&format!("unknown command '{other}'")),
+        other => fail(&format!("unknown command '{other}'")),
     };
 
     match result {

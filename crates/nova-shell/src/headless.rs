@@ -6,7 +6,7 @@
 //! ABI, real pixels, no desktop session and no privileges.
 
 use std::collections::VecDeque;
-use std::io::{BufReader, BufWriter, Write};
+use std::io::{BufReader, BufWriter};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -89,15 +89,6 @@ struct ChildGuard {
 impl ChildGuard {
     fn new(child: Child) -> ChildGuard {
         ChildGuard { child: Some(child) }
-    }
-
-    fn try_wait(&mut self) -> Option<String> {
-        let child = self.child.as_mut()?;
-        match child.try_wait() {
-            Ok(Some(status)) => Some(format!("{status}")),
-            Ok(None) => None,
-            Err(error) => Some(format!("error: {error}")),
-        }
     }
 
     fn shutdown(&mut self) -> String {

@@ -79,7 +79,7 @@ impl Store {
                 id: id.to_string(),
                 ..State::default()
             }),
-            Err(error) => Err(format!("read {}: {e}", path.display())),
+            Err(error) => Err(format!("read {}: {error}", path.display())),
         }
     }
 
