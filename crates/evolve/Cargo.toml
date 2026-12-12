@@ -1,0 +1,14 @@
+[package]
+name = "personalos-evolve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+personalos-common = { workspace = true }
+
+[[bin]]
+name = "personalos-evolve"
+path = "src/main.rs"

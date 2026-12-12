@@ -1,0 +1,152 @@
+# Personal OS kernel fragment.
+#
+# Applied on top of the upstream x86_64 defconfig. This fragment only ENABLES
+# functionality (it never contains "# CONFIG_FOO is not set" lines), so a
+# kernel version change cannot silently break the build.
+#
+# Anything the initramfs needs must be built in: the initramfs contains exactly
+# one static binary and no module loader, so a driver that is a module is not
+# available when the root filesystem is mounted.
+
+# --- Live-boot plumbing ---
+CONFIG_BLK_DEV_INITRD=y
+CONFIG_RD_GZIP=y
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+CONFIG_TMPFS=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_TMPFS_XATTR=y
+CONFIG_PROC_FS=y
+CONFIG_SYSFS=y
+
+# --- Read-only root + writable overlay ---
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_ZSTD=y
+CONFIG_SQUASHFS_XZ=y
+CONFIG_SQUASHFS_LZ4=y
+CONFIG_OVERLAY_FS=y
+CONFIG_FS_POSIX_ACL=y
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_BLK_DEV_LOOP_MIN_COUNT=8
+CONFIG_AUTOFS_FS=y
+
+# --- Partition tables (the hybrid ISO is GPT + MBR) ---
+CONFIG_EFI_PARTITION=y
+CONFIG_MSDOS_PARTITION=y
+
+# --- Filesystems on removable media ---
+CONFIG_EXT4_FS=y
+CONFIG_VFAT_FS=y
+CONFIG_MSDOS_FS=y
+CONFIG_ISO9660_FS=y
+CONFIG_JOLIET=y
+CONFIG_NLS_CODEPAGE_437=y
+CONFIG_NLS_ISO8859_1=y
+CONFIG_NLS_UTF8=y
+
+# --- Storage: the image is booted from a CD (AHCI/IDE) or a USB stick, and the
+# initramfs has to see the partitions without loading any module. ---
+CONFIG_SCSI=y
+CONFIG_BLK_DEV_SD=y
+CONFIG_BLK_DEV_SR=y
+CONFIG_ATA=y
+CONFIG_ATA_PIIX=y
+CONFIG_ATA_GENERIC=y
+CONFIG_SATA_AHCI=y
+CONFIG_BLK_DEV_NVME=y
+CONFIG_MMC=y
+CONFIG_SDHCI=y
+CONFIG_SDHCI_PCI=y
+
+# --- USB / input ---
+CONFIG_USB=y
+CONFIG_USB_XHCI_HCD=y
+CONFIG_USB_EHCI_HCD=y
+CONFIG_USB_OHCI_HCD=y
+CONFIG_USB_STORAGE=y
+CONFIG_USB_HID=y
+CONFIG_HID_GENERIC=y
+CONFIG_INPUT_EVDEV=y
+
+# --- Graphics: the console works without DRM (efifb), and the GPU drivers are
+# modules so the Core image stays small. The Graphics module loads them. ---
+CONFIG_FB=y
+CONFIG_FB_EFI=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_VT=y
+CONFIG_VT_CONSOLE=y
+CONFIG_DRM=m
+CONFIG_DRM_I915=m
+CONFIG_DRM_AMDGPU=m
+CONFIG_DRM_NOUVEAU=m
+CONFIG_DRM_VIRTIO_GPU=m
+
+# --- Networking ---
+CONFIG_E1000=y
+CONFIG_E1000E=y
+CONFIG_R8169=y
+CONFIG_CFG80211=m
+CONFIG_MAC80211=m
+CONFIG_IWLWIFI=m
+CONFIG_IWLMVM=m
+CONFIG_RTW88=m
+CONFIG_RTW89=m
+CONFIG_BT=m
+CONFIG_BT_HCIBTUSB=m
+
+# --- Audio ---
+CONFIG_SOUND=y
+CONFIG_SND=y
+CONFIG_SND_HDA_INTEL=m
+CONFIG_SND_USB_AUDIO=m
+
+# --- Virtual machines used for the automated boot tests ---
+CONFIG_VIRTIO=y
+CONFIG_VIRTIO_PCI=y
+CONFIG_VIRTIO_BLK=y
+CONFIG_VIRTIO_NET=y
+CONFIG_VIRTIO_CONSOLE=y
+CONFIG_SCSI_VIRTIO=y
+CONFIG_HW_RANDOM_VIRTIO=y
+
+# --- Serial console (CI boot tests read this) ---
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+CONFIG_SERIAL_8250_PCI=y
+
+# --- systemd requirements ---
+CONFIG_CGROUPS=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_CGROUP_FREEZER=y
+CONFIG_CGROUP_DEVICE=y
+CONFIG_CGROUP_CPUACCT=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_CPUSETS=y
+CONFIG_MEMCG=y
+CONFIG_CGROUP_BPF=y
+CONFIG_NAMESPACES=y
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+CONFIG_FANOTIFY=y
+CONFIG_INOTIFY_USER=y
+CONFIG_EPOLL=y
+CONFIG_SIGNALFD=y
+CONFIG_TIMERFD=y
+CONFIG_EVENTFD=y
+CONFIG_AIO=y
+CONFIG_KCMP=y
+CONFIG_FHANDLE=y
+CONFIG_CHECKPOINT_RESTORE=y
+CONFIG_EFIVAR_FS=y
+CONFIG_IPV6=y
+CONFIG_NETFILTER=y
+CONFIG_NF_TABLES=y
+CONFIG_BRIDGE=y
+CONFIG_TUN=y
+CONFIG_PACKET=y
+CONFIG_UNIX=y
+CONFIG_INET=y
+CONFIG_DMIID=y
+CONFIG_EFI=y
+CONFIG_RANDOM_TRUST_CPU=y
+CONFIG_ZSTD=y

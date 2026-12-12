@@ -1,0 +1,20 @@
+[package]
+name = "personalos-manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+tar = { workspace = true }
+semver = { workspace = true }
+ed25519-dalek = { workspace = true }
+personalos-common = { workspace = true }
+
+[dev-dependencies]
+rand_core = { workspace = true }
+
+[[bin]]
+name = "personalos-manager"
+path = "src/main.rs"

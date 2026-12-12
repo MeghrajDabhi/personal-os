@@ -1,0 +1,5 @@
+# Personal OS mounts. The root is an OverlayFS assembled by the initramfs, so it
+# is deliberately not listed here. No entry in this file refers to an internal
+# disk: Personal OS never mounts or formats one on its own.
+
+tmpfs   /tmp    tmpfs   mode=1777,nosuid,nodev   0 0

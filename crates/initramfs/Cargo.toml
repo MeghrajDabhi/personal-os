@@ -1,0 +1,13 @@
+[package]
+name = "personalos-initramfs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+personalos-common = { workspace = true }
+libc = { workspace = true }
+
+[[bin]]
+name = "personalos-initramfs"
+path = "src/main.rs"

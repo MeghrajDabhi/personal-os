@@ -1,0 +1,124 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust workspace (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'crates/**/Cargo.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      # rustfmt is run from a Linux runner and the resulting diff is uploaded
+      # instead of failing the build: the tree is authored on a host where the
+      # Rust toolchain cannot run, so formatting is reported, not enforced.
+      - name: Formatting (advisory)
+        continue-on-error: true
+        run: |
+          cargo fmt --all
+          if ! git diff --quiet; then
+            git diff > rustfmt.patch
+            echo "::warning::rustfmt reformatted files; see the rustfmt-patch artifact"
+            git diff --stat
+          fi
+
+      - name: Upload rustfmt patch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustfmt-patch
+          path: rustfmt.patch
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets
+
+      - name: Tests
+        run: cargo test --workspace --no-fail-fast
+
+  scripts:
+    name: Python tests, shell syntax, defconfig symbols
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ISO assembly tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xorriso mtools dosfstools
+
+      - name: Compile Python tools
+        run: |
+          python -m py_compile \
+            build/initramfs/build-initramfs.py \
+            tests/boot/qemu_boot_test.py \
+            tests/build/check_defconfig_symbols.py \
+            tests/build/check_kernel_config.py \
+            tests/iso/check_iso_layout.py \
+            tests/iso/smoke_make_iso.py
+
+      - name: ISO assembly smoke test (fake payloads, real xorriso)
+        run: python tests/iso/smoke_make_iso.py
+
+      - name: Module format contract tests
+        run: python -m unittest discover -s tests/module_format -v
+
+      - name: Shell syntax
+        run: |
+          bash -n build/buildroot-external/board/personalos/post-build.sh
+          bash -n build/buildroot-external/board/personalos/post-image.sh
+          bash -n build/iso/make-iso.sh
+          bash -n build/buildroot-external/board/personalos/rootfs-overlay/usr/bin/personalos-boot-marker
+
+      - name: Scripts that make executes directly must be executable in git
+        run: |
+          status=0
+          for f in \
+            build/buildroot-external/board/personalos/post-build.sh \
+            build/buildroot-external/board/personalos/post-image.sh \
+            build/iso/make-iso.sh \
+            build/buildroot-external/board/personalos/rootfs-overlay/usr/bin/personalos-boot-marker
+          do
+            mode=$(git ls-files -s "$f" | cut -d' ' -f1)
+            if [ "$mode" != "100755" ]; then
+              echo "::error file=$f::git mode is $mode, expected 100755"
+              status=1
+            fi
+          done
+          exit $status
+
+      - name: Validate every defconfig symbol against a real Buildroot tree
+        run: |
+          set -euo pipefail
+          wget -q "https://buildroot.org/downloads/buildroot-2026.02.3.tar.gz"
+          tar xf buildroot-2026.02.3.tar.gz
+          python tests/build/check_defconfig_symbols.py \
+            --buildroot buildroot-2026.02.3 \
+            --defconfig build/buildroot-external/configs/personalos_core_defconfig

@@ -1,0 +1,9 @@
+# Wired networking: DHCP on any Ethernet interface. Wi-Fi requires a network
+# and credentials; use `iwctl` or `wpa_cli` (the core image has no graphical
+# network applet yet) and then `networkctl reconfigure`.
+[Match]
+Type=ether
+
+[Network]
+DHCP=yes
+IPv6AcceptRA=yes

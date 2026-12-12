@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Verify the on-disk structure of PersonalOS-Core.iso.
+
+This checks the bytes that actually make the image bootable, not the script that
+was supposed to write them:
+
+  * a protective MBR,
+  * a GPT whose partition 2 is an EFI System Partition holding a FAT16 volume,
+  * an ISO9660 primary volume descriptor with the volume label PERSONALOS,
+  * an El Torito catalog whose EFI entry points at that same EFI partition.
+
+A failure here means the ISO is not a hybrid UEFI image even if xorriso exited
+successfully, so build/iso/make-iso.sh runs this immediately after assembly.
+
+Usage:
+    tests/iso/check_iso_layout.py --iso PersonalOS-Core.iso
+"""
+
+from __future__ import annotations
+
+import argparse
+import struct
+import sys
+from pathlib import Path
+
+SECTOR = 512
+ESP_GUID = bytes.fromhex("28732ac1f881d211ba4b00a0c93ec93b")  # C12A7328-F81F-11D2-BA4B-00A0C93EC93B, on disk
+
+
+class LayoutError(Exception):
+    pass
+
+
+def check(condition: bool, message: str) -> None:
+    if not condition:
+        raise LayoutError(message)
+
+
+def read_at(path: Path, offset: int, length: int) -> bytes:
+    with path.open("rb") as fh:
+        fh.seek(offset)
+        return fh.read(length)
+
+
+def parse_gpt(data: bytes) -> list[dict]:
+    """Return the GPT partitions found in the first bytes of the image."""
+    check(len(data) >= 2 * SECTOR, "image is smaller than two 512-byte sectors")
+    check(data[510:512] == b"\x55\xaa", "protective MBR signature 0x55AA is missing")
+
+    header = data[SECTOR : 2 * SECTOR]
+    check(header[0:8] == b"EFI PART", "GPT header signature 'EFI PART' is missing")
+
+    header_size = struct.unpack_from("<I", header, 12)[0]
+    check(16 <= header_size <= SECTOR, f"nonsensical GPT header size {header_size}")
+
+    entries_lba = struct.unpack_from("<Q", header, 72)[0]
+    entry_count = struct.unpack_from("<I", header, 80)[0]
+    entry_size = struct.unpack_from("<I", header, 84)[0]
+    check(128 <= entry_size <= 4096, f"nonsensical GPT entry size {entry_size}")
+    check(0 < entry_count <= 1024, f"nonsensical GPT entry count {entry_count}")
+
+    entries_offset = entries_lba * SECTOR
+    partitions: list[dict] = []
+    for index in range(entry_count):
+        raw = data[entries_offset + index * entry_size : entries_offset + (index + 1) * entry_size]
+        if len(raw) < 128:
+            break
+        type_guid = raw[0:16]
+        if type_guid == b"\0" * 16:
+            continue
+        first_lba, last_lba = struct.unpack_from("<QQ", raw, 32)
+        name = raw[56:128].decode("utf-16-le", errors="replace").rstrip("\0")
+        partitions.append(
+            {
+                "index": index + 1,
+                "type": type_guid,
+                "first_lba": first_lba,
+                "last_lba": last_lba,
+                "name": name,
+            }
+        )
+    check(bool(partitions), "the GPT contains no partitions")
+    return partitions
+
+
+def find_pvd(image: Path, size: int) -> tuple[int, bytes]:
+    """Find the ISO9660 primary volume descriptor and return (offset, sector)."""
+    limit = min(size, 96 * 2048)
+    offset = 16 * 2048
+    while offset + 2048 <= limit:
+        sector = read_at(image, offset, 2048)
+        if sector[0:6] == b"\x01CD001":
+            return offset, sector
+        offset += 2048
+    raise LayoutError("ISO9660 primary volume descriptor not found in the first 96 sectors")
+
+
+def check_el_torito(image: Path, pvd: bytes, partitions: list[dict], iso_base: int, size: int) -> None:
+    """El Torito addresses are relative to the start of the ISO filesystem, which
+    -partition_offset 16 places at sector 64 rather than at byte 0."""
+    catalog_lba = struct.unpack_from("<I", pvd, 71)[0]
+    if catalog_lba == 0:
+        raise LayoutError("ISO9660 volume descriptor does not reference an El Torito catalog")
+
+    catalog_offset = iso_base + catalog_lba * 2048
+    check(catalog_offset + 64 <= size, "El Torito boot catalog lies outside the image")
+    catalog = read_at(image, catalog_offset, 64)
+    check(len(catalog) == 64, "El Torito boot catalog is truncated")
+    check(catalog[0] == 0x01, "El Torito validation entry is missing")
+
+    descriptor = read_at(image, iso_base + 17 * 2048, 2048)
+    check(b"EL TORITO SPECIFICATION" in descriptor, "El Torito volume descriptor is missing")
+
+    entry = catalog[32:64]
+    platform = entry[1]
+    check(platform == 0xEF, f"first El Torito entry platform is 0x{platform:02x}, expected 0xEF (EFI)")
+    load_rba = struct.unpack_from("<I", entry, 8)[0]
+    load_lba = iso_base // SECTOR + load_rba
+    esp_starts = {partition["first_lba"] for partition in partitions if partition["type"] == ESP_GUID}
+    check(bool(esp_starts), "no EFI System Partition in the GPT")
+    check(
+        load_lba in esp_starts,
+        f"El Torito EFI entry points at LBA {load_lba}, "
+        f"the GPT EFI System Partition starts at {sorted(esp_starts)}",
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--iso", required=True, type=Path)
+    parser.add_argument("--volume-id", default="PERSONALOS")
+    args = parser.parse_args()
+
+    if not args.iso.is_file():
+        print(f"error: {args.iso} does not exist", file=sys.stderr)
+        return 2
+
+    size = args.iso.stat().st_size
+    head = read_at(args.iso, 0, 4 * 1024 * 1024)
+
+    try:
+        partitions = parse_gpt(head)
+        esp = [p for p in partitions if p["type"] == ESP_GUID]
+        check(bool(esp), "no EFI System Partition (type C12A7328-F81F-11D2-BA4B-00A0C93EC93B) in the GPT")
+
+        esp_start = esp[0]["first_lba"] * SECTOR
+        check(esp_start + SECTOR <= size, "EFI System Partition lies outside the image")
+        fat = read_at(args.iso, esp_start, SECTOR)
+        check(fat[54:59] == b"FAT16" or fat[54:59] == b"FAT12",
+              f"EFI System Partition does not hold a FAT volume (bpb type {fat[54:59]!r})")
+        check(fat[510:512] == b"\x55\xaa", "EFI System Partition boot sector is not terminated")
+
+        pvd_offset, pvd = find_pvd(args.iso, size)
+        # With -partition_offset 16 the ISO filesystem starts at sector 64; its
+        # volume descriptors start at sector 16 within it.
+        iso_base = pvd_offset - 16 * 2048
+        check(iso_base >= 0, "ISO9660 volume descriptor appears before sector 16")
+        check(iso_base % SECTOR == 0, "ISO9660 filesystem is not sector aligned")
+
+        volume_id = pvd[40:72].decode("ascii", errors="replace").rstrip(" \0")
+        check(volume_id == args.volume_id,
+              f"ISO9660 volume id is {volume_id!r}, expected {args.volume_id!r}")
+
+        block_size = struct.unpack_from("<H", pvd, 128)[0]
+        volume_blocks = struct.unpack_from("<I", pvd, 80)[0]
+        check(block_size in (512, 1024, 2048), f"nonsensical ISO9660 block size {block_size}")
+        check(volume_blocks * block_size <= size,
+              f"ISO9660 claims {volume_blocks * block_size} bytes, image has {size}")
+
+        check_el_torito(args.iso, pvd, partitions, iso_base, size)
+    except LayoutError as error:
+        print(f"error: {args.iso.name}: {error}", file=sys.stderr)
+        return 1
+
+    print(f"{args.iso.name}: {size} bytes")
+    for partition in partitions:
+        kind = "EFI System" if partition["type"] == ESP_GUID else partition["type"].hex()
+        print(
+            f"  GPT partition {partition['index']}: {kind} "
+            f"LBA {partition['first_lba']}-{partition['last_lba']} name={partition['name']!r}"
+        )
+    print(f"  ISO9660 volume id: {args.volume_id} at byte {pvd_offset}")
+    print(f"  El Torito EFI entry points at LBA {esp[0]['first_lba']}")
+    print("  layout OK: UEFI CD (El Torito) and UEFI USB (GPT ESP) both boot the same bytes")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

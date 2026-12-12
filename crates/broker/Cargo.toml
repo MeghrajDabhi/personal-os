@@ -1,0 +1,17 @@
+[package]
+name = "personalos-broker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+personalos-common = { workspace = true }
+personalos-evolve = { workspace = true }
+personalos-manager = { workspace = true }
+libc = { workspace = true }
+
+[[bin]]
+name = "personalos-broker"
+path = "src/main.rs"

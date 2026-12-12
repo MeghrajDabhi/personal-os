@@ -1,0 +1,28 @@
+       _                       _        ___  ____
+ _ __ | |__  ___ _ _ _ __ _ _| |___   / _ \/ ___|
+| '_ \| '_ \/ -_) '_| '_ \ '_| / _ \ | | | \___ \
+| |_) | | | \___| | | | | | |_| \___/ | |_| |___) |
+| .__/|_| |_|   |_| |_| |_|\__|       \___/|____/
+|_|
+
+ Personal OS 0.1 - a live operating system that belongs to you.
+
+ * Nothing on this machine is written to unless you ask for it.
+ * The disk is never formatted by Personal OS.
+ * Changes live in RAM in normal mode; use the "persistent" boot entry
+   (and a partition holding the /PERSONALOS-PERSIST marker) to keep them.
+
+ Commands:
+   personal status        what am I running, and where are my changes?
+   personal hardware      inspect this machine
+   personal config        read the effective configuration
+   personal theme NAME    change the interface theme
+   personal modules       list installed modules
+   personal snapshot ...  list / restore system snapshots
+   personal evolve "..."  ask the Evolution Engine for a change
+
+ AI (bring your own provider, key stays in a root-only store):
+   personal ai provider add --id ... --endpoint ... --model ...
+   personal ai key set <id>
+
+ Documentation: /usr/share/personalos/README.md

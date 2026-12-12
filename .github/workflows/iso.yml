@@ -1,0 +1,277 @@
+name: iso
+
+# Builds PersonalOS-Core.iso on a GitHub-hosted Ubuntu runner:
+#   1. cross-compile the Rust services statically for x86_64 musl
+#   2. build the initramfs cpio
+#   3. run the Buildroot build (kernel, systemd, GRUB2 EFI, SquashFS)
+#   4. assemble the hybrid UEFI ISO
+#   5. boot it under QEMU/OVMF and assert on the serial console
+#
+# Nothing is built on a contributor's Windows machine.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iso-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BR2_VERSION: "2026.02.3"
+  CARGO_TERM_COLOR: always
+  PERSONALOS_GIT_COMMIT: ${{ github.sha }}
+
+jobs:
+  build-iso:
+    name: Build and boot-test PersonalOS-Core.iso
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git wget curl bc rsync cpio unzip file \
+            libncurses-dev flex bison libssl-dev python3 \
+            zstd squashfs-tools xorriso mtools dosfstools e2fsprogs \
+            musl-tools qemu-system-x86 ovmf
+
+      # Buildroot executes these scripts directly, so the executable bit must be
+      # present on the runner even if the checkout is odd about it.
+      - name: Make build scripts executable
+        run: |
+          chmod +x \
+            build/buildroot-external/board/personalos/post-build.sh \
+            build/buildroot-external/board/personalos/post-image.sh \
+            build/iso/make-iso.sh \
+            build/buildroot-external/board/personalos/rootfs-overlay/usr/bin/personalos-boot-marker
+
+      - name: Install Rust (musl target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-musl-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'crates/**/Cargo.toml') }}
+          restore-keys: cargo-musl-${{ runner.os }}-
+
+      - name: Cache Buildroot downloads
+        uses: actions/cache@v4
+        with:
+          path: build/dl
+          key: br2-dl-${{ env.BR2_VERSION }}-${{ hashFiles('build/buildroot-external/configs/*.defconfig', 'build/buildroot-external/board/personalos/kernel.fragment') }}
+          restore-keys: br2-dl-${{ env.BR2_VERSION }}-
+
+      - name: Build Rust services (static, musl)
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          set -euo pipefail
+          cargo build --release --target x86_64-unknown-linux-musl \
+            -p personalos-cli \
+            -p personalos-broker \
+            -p personalos-agent \
+            -p personalos-evolve \
+            -p personalos-manager \
+            -p personalos-initramfs
+
+          mkdir -p build/artifacts/bin
+          cp target/x86_64-unknown-linux-musl/release/personal            build/artifacts/bin/
+          cp target/x86_64-unknown-linux-musl/release/personalos-broker   build/artifacts/bin/
+          cp target/x86_64-unknown-linux-musl/release/personalos-agent    build/artifacts/bin/
+          cp target/x86_64-unknown-linux-musl/release/personalos-evolve   build/artifacts/bin/
+          cp target/x86_64-unknown-linux-musl/release/personalos-manager  build/artifacts/bin/
+
+          echo "--- statically linked check ---"
+          for b in build/artifacts/bin/*; do
+            file -b "$b"
+            file -b "$b" | grep -Eq 'statically linked|static-pie linked' \
+              || { echo "ERROR: $b is not static"; exit 1; }
+          done
+
+      - name: Build initramfs
+        run: |
+          set -euo pipefail
+          python3 build/initramfs/build-initramfs.py \
+            --init target/x86_64-unknown-linux-musl/release/personalos-initramfs \
+            --output build/artifacts/initramfs.img
+
+      - name: Fetch Buildroot
+        run: |
+          set -euo pipefail
+          wget -q "https://buildroot.org/downloads/buildroot-${BR2_VERSION}.tar.gz"
+          tar xf "buildroot-${BR2_VERSION}.tar.gz"
+
+      - name: Validate defconfig symbols
+        run: |
+          python3 tests/build/check_defconfig_symbols.py \
+            --buildroot "buildroot-${BR2_VERSION}" \
+            --defconfig build/buildroot-external/configs/personalos_core_defconfig
+
+      - name: Configure Buildroot
+        run: |
+          set -euo pipefail
+          make -C "buildroot-${BR2_VERSION}" \
+            BR2_EXTERNAL="$PWD/build/buildroot-external" \
+            O="$PWD/build/output" \
+            BR2_DL_DIR="$PWD/build/dl" \
+            personalos_core_defconfig
+
+      # Configure the kernel on its own first (a couple of minutes) and check the
+      # fragment really took effect, instead of discovering a dropped driver
+      # option after an hour-long build.
+      - name: Configure kernel and verify the fragment
+        run: |
+          set -euo pipefail
+          make -C "buildroot-${BR2_VERSION}" \
+            BR2_EXTERNAL="$PWD/build/buildroot-external" \
+            O="$PWD/build/output" \
+            BR2_DL_DIR="$PWD/build/dl" \
+            linux-configure
+          python3 tests/build/check_kernel_config.py \
+            --fragment build/buildroot-external/board/personalos/kernel.fragment \
+            --config 'build/output/build/linux-[0-9]*/.config'
+
+      - name: Build image (kernel, systemd, GRUB, SquashFS, ISO)
+        run: |
+          set -euo pipefail
+          make -C "buildroot-${BR2_VERSION}" \
+            BR2_EXTERNAL="$PWD/build/buildroot-external" \
+            O="$PWD/build/output" \
+            BR2_DL_DIR="$PWD/build/dl" \
+            -j"$(nproc)" 2>&1 | tee build/buildroot.log
+
+      - name: Collect ISO
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          test -f build/output/images/PersonalOS-Core.iso
+          cp build/output/images/PersonalOS-Core.iso dist/
+          cp build/output/images/PersonalOS-Core.build.json dist/
+          cp build/output/images/PersonalOS-Core.iso.sha256 dist/
+          cat dist/PersonalOS-Core.build.json
+          ls -lh dist/
+
+      # GRUB cannot be told which menu entry to pick from outside the guest, so
+      # each non-default mode is tested with a derived ISO. It is assembled from
+      # the same kernel, initramfs and SquashFS with exactly one line of
+      # grub.cfg changed (the default entry), and make-iso.sh verifies the
+      # partition layout of every image it writes.
+      - name: Build derived ISOs for fresh and persistent modes
+        run: |
+          set -euo pipefail
+          PERSONALOS_BOOT_MODE=fresh \
+          PERSONALOS_ISO_NAME=PersonalOS-Core-fresh.iso \
+            ./build/iso/make-iso.sh build/output/images "$PWD"
+          PERSONALOS_BOOT_MODE=persistent \
+          PERSONALOS_ISO_NAME=PersonalOS-Core-persistent.iso \
+            ./build/iso/make-iso.sh build/output/images "$PWD"
+
+      - name: Boot test - normal mode (UEFI CD)
+        run: |
+          python3 tests/boot/qemu_boot_test.py \
+            --iso dist/PersonalOS-Core.iso \
+            --mode normal \
+            --timeout 1200
+
+      - name: Boot test - normal mode (UEFI USB mass storage, GPT ESP)
+        run: |
+          python3 tests/boot/qemu_boot_test.py \
+            --iso dist/PersonalOS-Core.iso \
+            --mode normal \
+            --usb \
+            --timeout 1200
+
+      - name: Boot test - fresh mode (UEFI USB)
+        run: |
+          python3 tests/boot/qemu_boot_test.py \
+            --iso build/output/images/PersonalOS-Core-fresh.iso \
+            --mode fresh \
+            --usb \
+            --timeout 1200
+
+      - name: Boot test - persistent mode (writes survive reboot)
+        run: |
+          set -euo pipefail
+          rm -rf persist-root persist.img
+          mkdir -p persist-root
+          : > persist-root/PERSONALOS-PERSIST
+          truncate -s 512M persist.img
+          mkfs.ext4 -F -q -d persist-root persist.img
+
+          for expected in 1 2 3; do
+            echo "--- persistent boot $expected ---"
+            python3 tests/boot/qemu_boot_test.py \
+              --iso build/output/images/PersonalOS-Core-persistent.iso \
+              --mode persistent \
+              --persist-image persist.img \
+              --expect-persist-count "$expected" \
+              --timeout 1200
+          done
+
+      # Fresh mode must ignore the persistence partition but leave it intact: the
+      # following persistent boot proves the counter continued from 3 instead of
+      # restarting, so nothing was erased.
+      - name: Boot test - fresh mode ignores persistence without erasing it
+        run: |
+          set -euo pipefail
+          python3 tests/boot/qemu_boot_test.py \
+            --iso build/output/images/PersonalOS-Core-fresh.iso \
+            --mode fresh \
+            --persist-image persist.img \
+            --expect-no-persist \
+            --timeout 1200
+
+          python3 tests/boot/qemu_boot_test.py \
+            --iso build/output/images/PersonalOS-Core-persistent.iso \
+            --mode persistent \
+            --persist-image persist.img \
+            --expect-persist-count 4 \
+            --timeout 1200
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PersonalOS-Core-${{ github.sha }}
+          path: |
+            dist/PersonalOS-Core.iso
+            dist/PersonalOS-Core.iso.sha256
+            dist/PersonalOS-Core.build.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buildroot-log-${{ github.sha }}
+          path: |
+            build/buildroot.log
+            build/output/images/
+            build/output/build/linux-[0-9]*/.config
+          if-no-files-found: ignore
+          retention-days: 7

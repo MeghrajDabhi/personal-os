@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/common",
+    "crates/broker",
+    "crates/evolve",
+    "crates/manager",
+    "crates/agent",
+    "crates/cli",
+    "crates/initramfs",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Personal OS contributors"]
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+semver = "1.0"
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+tar = "0.4"
+libc = "0.2"
+zeroize = { version = "1.8", features = ["derive"] }
+ureq = { version = "2.12", default-features = false, features = ["tls", "json"] }
+
+personalos-common = { path = "crates/common" }
+personalos-evolve = { path = "crates/evolve" }
+personalos-manager = { path = "crates/manager" }
+personalos-agent = { path = "crates/agent" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

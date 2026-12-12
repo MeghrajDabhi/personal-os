@@ -1,0 +1,13 @@
+NAME="Personal OS"
+ID=personalos
+ID_LIKE=linux
+PRETTY_NAME="Personal OS 0.1"
+VERSION="0.1"
+VERSION_ID="0.1"
+VERSION_CODENAME=core
+BUILD_ID=live
+ANSI_COLOR="1;36"
+HOME_URL="https://github.com/personal-os"
+DOCUMENTATION_URL="https://github.com/personal-os"
+SUPPORT_URL="https://github.com/personal-os/issues"
+BUG_REPORT_URL="https://github.com/personal-os/issues"

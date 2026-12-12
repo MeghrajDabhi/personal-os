@@ -1,0 +1,34 @@
+[Unit]
+Description=Personal OS control broker (typed System Control API)
+Documentation=file:///usr/share/personalos/README.md
+After=dbus.service local-fs.target
+Before=personalos-boot-ok.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/personalos-broker --root / --state /var/lib/personalos --socket /run/personalos/control.sock
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=personalos
+RuntimeDirectoryMode=0755
+StateDirectory=personalos
+LogsDirectory=personalos
+
+# The broker is the only component that mutates the system, so it keeps a small
+# and explicit set of privileges and no ability to gain more.
+#
+# PrivateTmp is deliberately NOT enabled: the broker accepts module packages from
+# /tmp, /run/media and /run/personalos, and a private /tmp would make the file
+# the user just handed it invisible. Those three paths are therefore added to
+# ReadWritePaths instead, and /run/dbus is writable so the broker can talk to
+# systemd for Level 2 reloads.
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=no
+ReadWritePaths=/etc/personalos /var/lib/personalos /var/log/personalos \
+    /run/personalos /run/dbus /run/media /tmp
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

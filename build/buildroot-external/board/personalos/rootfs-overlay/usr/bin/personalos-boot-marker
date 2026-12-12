@@ -1,0 +1,36 @@
+#!/bin/sh
+# Personal OS boot marker.
+#
+# Runs once the system has reached multi-user.target. It prints a machine-readable
+# line on the serial console so the automated QEMU boot test can decide whether
+# the boot really succeeded, and - when a persistence partition is mounted - it
+# increments a counter on that partition to prove that writes survive a reboot.
+
+mode="unknown"
+if [ -r /run/personalos/boot.json ]; then
+    mode=$(sed -n 's/.*"mode": "\([a-z]*\)".*/\1/p' /run/personalos/boot.json)
+fi
+[ -n "$mode" ] || mode="unknown"
+
+{
+    echo "PERSONALOS_BOOT_OK mode=$mode"
+} > /dev/console
+
+if [ -d /run/personalos/persist ]; then
+    count=0
+    if [ -r /run/personalos/persist/boot-count ]; then
+        count=$(cat /run/personalos/persist/boot-count 2>/dev/null || echo 0)
+    fi
+    case "$count" in
+        ''|*[!0-9]*) count=0 ;;
+    esac
+    count=$((count + 1))
+    if echo "$count" > /run/personalos/persist/boot-count 2>/dev/null; then
+        sync
+        echo "PERSONALOS_PERSIST_OK count=$count" > /dev/console
+    else
+        echo "PERSONALOS_PERSIST_FAIL write failed" > /dev/console
+    fi
+fi
+
+exit 0

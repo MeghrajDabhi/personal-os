@@ -1,0 +1,4 @@
+# Personal OS external tree configuration.
+#
+# No Buildroot packages are defined here yet; see external.mk for the rationale.
+# This file exists because BR2_EXTERNAL trees are expected to provide it.

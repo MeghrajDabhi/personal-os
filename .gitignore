@@ -1,0 +1,34 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Buildroot / build outputs
+build/buildroot/
+build/output/
+build/artifacts/
+build/dl/
+*.iso
+*.img
+*.cpio
+*.cpio.gz
+*.squashfs
+
+# Symbol/vendor downloads
+/sources/
+/dl/
+
+# Local test data (never commit secrets)
+/secrets/
+*.key
+*.pem
+.env
+
+# Python
+__pycache__/
+*.pyc
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

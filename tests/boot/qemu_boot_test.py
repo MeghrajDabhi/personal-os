@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Automated UEFI boot test for PersonalOS-Core.iso.
+
+Starts QEMU with OVMF firmware, captures the serial console, and asserts that the
+guest reached the Personal OS boot marker for the expected boot mode. For the
+persistence cycle it boots the same disk three times and checks that the counter
+on the persistence partition increments, which proves that writes really survive
+a reboot.
+
+This is a real boot test: it distinguishes "the ISO was compiled" from "the ISO
+boots".
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+BOOT_MARKER = "PERSONALOS_BOOT_OK"
+PERSIST_MARKER = "PERSONALOS_PERSIST_OK"
+
+OVMF_CODE_CANDIDATES = [
+    "/usr/share/OVMF/OVMF_CODE_4M.fd",
+    "/usr/share/OVMF/OVMF_CODE.fd",
+    "/usr/share/edk2/x64/OVMF_CODE.4m.fd",
+    "/usr/share/edk2/ovmf/OVMF_CODE.fd",
+    "/usr/share/qemu/OVMF.fd",
+]
+OVMF_VARS_CANDIDATES = [
+    "/usr/share/OVMF/OVMF_VARS_4M.fd",
+    "/usr/share/OVMF/OVMF_VARS.fd",
+    "/usr/share/edk2/x64/OVMF_VARS.4m.fd",
+    "/usr/share/edk2/ovmf/OVMF_VARS.fd",
+]
+
+
+def find_first(paths: list[str]) -> str | None:
+    for p in paths:
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def qemu_binary() -> str:
+    for name in ("qemu-system-x86_64", "qemu-system-x86_64.exe"):
+        found = shutil.which(name)
+        if found:
+            return found
+    sys.exit("error: qemu-system-x86_64 not found")
+
+
+def accel_args() -> list[str]:
+    if os.path.exists("/dev/kvm"):
+        return ["-accel", "kvm", "-cpu", "host"]
+    # TCG is slow but works everywhere, including GitHub-hosted runners.
+    # `-cpu max` is required because the image is built for x86-64-v2 and the
+    # default qemu64 CPU model lacks SSE4.2/POPCNT.
+    return ["-accel", "tcg", "-cpu", "max"]
+
+
+def build_qemu_command(args, serial_path: Path, workdir: Path) -> list[str]:
+    code = find_first(OVMF_CODE_CANDIDATES)
+    if not code:
+        sys.exit("error: OVMF firmware not found (install the 'ovmf' package)")
+
+    cmd = [
+        qemu_binary(),
+        "-machine", "q35",
+        "-m", "2048",
+        "-smp", "2",
+        "-display", "none",
+        "-no-reboot",
+        "-serial", f"file:{serial_path}",
+    ]
+    cmd += accel_args()
+
+    vars_src = find_first(OVMF_VARS_CANDIDATES)
+    if vars_src:
+        vars_copy = workdir / "OVMF_VARS.fd"
+        shutil.copyfile(vars_src, vars_copy)
+        cmd += [
+            "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
+            "-drive", f"if=pflash,format=raw,unit=1,file={vars_copy}",
+        ]
+    else:
+        cmd += ["-bios", code]
+
+    if args.usb:
+        cmd += [
+            "-drive", f"if=none,id=usbstick,format=raw,file={args.iso}",
+            "-device", "qemu-xhci,id=xhci",
+            "-device", "usb-storage,drive=usbstick,bus=xhci.0",
+        ]
+    else:
+        cmd += ["-drive", f"file={args.iso},format=raw,media=cdrom,readonly=on"]
+
+    if args.persist_image:
+        cmd += ["-drive", f"file={args.persist_image},format=raw,if=virtio"]
+
+    return cmd
+
+
+def wait_for_marker(serial_path: Path, marker: str, timeout: float, proc) -> str:
+    deadline = time.time() + timeout
+    text = ""
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            # QEMU exited on its own (e.g. reboot); read what we have.
+            break
+        if serial_path.exists():
+            text = serial_path.read_text(errors="replace")
+            if marker in text:
+                return text
+        time.sleep(2)
+    if serial_path.exists():
+        text = serial_path.read_text(errors="replace")
+    return text
+
+
+def boot_once(args, expected_mode: str, timeout: float) -> str:
+    workdir = Path(tempfile.mkdtemp(prefix="pos-boot-"))
+    serial = workdir / "serial.log"
+    cmd = build_qemu_command(args, serial, workdir)
+    print(f"[boot] {' '.join(cmd)}", flush=True)
+
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    text = ""
+    try:
+        text = wait_for_marker(serial, BOOT_MARKER, timeout, proc)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    if BOOT_MARKER not in text:
+        tail = "\n".join(text.splitlines()[-40:])
+        sys.exit(
+            f"error: guest did not reach {BOOT_MARKER} within {timeout}s\n"
+            f"--- serial tail ---\n{tail}\n--------------------"
+        )
+
+    match = re.search(re.escape(BOOT_MARKER) + r" mode=(\w+)", text)
+    found_mode = match.group(1) if match else "unknown"
+    if found_mode != expected_mode:
+        sys.exit(f"error: boot mode is {found_mode}, expected {expected_mode}")
+
+    print(f"[boot] reached {BOOT_MARKER} mode={found_mode}", flush=True)
+    return text
+
+
+def persist_count(text: str) -> int | None:
+    match = re.search(re.escape(PERSIST_MARKER) + r" count=(\d+)", text)
+    return int(match.group(1)) if match else None
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--iso", required=True)
+    ap.add_argument("--mode", required=True, choices=["normal", "persistent", "fresh"])
+    ap.add_argument("--usb", action="store_true", help="boot as a USB mass-storage device instead of a CD-ROM")
+    ap.add_argument("--persist-image")
+    ap.add_argument("--expect-persist-count", type=int)
+    ap.add_argument(
+        "--expect-no-persist",
+        action="store_true",
+        help="assert that the guest did not write to a persistence partition",
+    )
+    ap.add_argument("--timeout", type=float, default=300)
+    args = ap.parse_args()
+
+    if not os.path.exists(args.iso):
+        sys.exit(f"error: ISO not found: {args.iso}")
+
+    text = boot_once(args, args.mode, args.timeout)
+
+    if args.expect_no_persist and PERSIST_MARKER in text:
+        sys.exit("error: guest used a persistence partition although the mode must ignore it")
+
+    if args.expect_persist_count is not None:
+        count = persist_count(text)
+        if count != args.expect_persist_count:
+            sys.exit(
+                f"error: persistence counter is {count}, expected {args.expect_persist_count}"
+            )
+        print(f"[boot] persistence counter = {count}", flush=True)
+
+    print("[boot] PASS", flush=True)
+
+
+if __name__ == "__main__":
+    main()

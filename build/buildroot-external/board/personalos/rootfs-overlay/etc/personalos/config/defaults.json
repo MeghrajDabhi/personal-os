@@ -1,0 +1,10 @@
+{
+  "product": "Personal OS",
+  "edition": "core",
+  "graphics": false,
+  "notes": "Console-only core image. The Graphics, Browser and AI interface modules add the graphical shell.",
+  "updates": {
+    "channel": "stable",
+    "automatic": false
+  }
+}
