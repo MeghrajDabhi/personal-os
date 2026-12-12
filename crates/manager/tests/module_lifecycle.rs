@@ -262,11 +262,19 @@ fn install_rejects_a_hand_built_tar_with_an_escaping_path() {
         ("manifest.json.sig", signature.as_bytes()),
         ("payload/../../etc/passwd", payload.as_slice()),
     ] {
+        // The name is written into the header directly: tar::Builder::append_data
+        // refuses to write a `..` path itself, which is exactly the protection
+        // this test wants to bypass in order to exercise the install side.
         let mut header = tar::Header::new_gnu();
         header.set_size(data.len() as u64);
         header.set_mode(0o644);
+        header.set_entry_type(tar::EntryType::Regular);
+        {
+            let gnu = header.as_gnu_mut().unwrap();
+            gnu.name[..name.len()].copy_from_slice(name.as_bytes());
+        }
         header.set_cksum();
-        builder.append_data(&mut header, name, data).unwrap();
+        builder.append(&header, data).unwrap();
     }
     let raw = builder.into_inner().unwrap();
     let path = root.join("escape.posm");

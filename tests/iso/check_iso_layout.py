@@ -106,8 +106,18 @@ def check_el_torito(image: Path, pvd: bytes, partitions: list[dict], iso_base: i
     check(catalog_offset + 64 <= size, "El Torito boot catalog lies outside the image")
     catalog = read_at(image, catalog_offset, 64)
     check(len(catalog) == 64, "El Torito boot catalog is truncated")
-    check(catalog[0] == 0x01, "El Torito validation entry is missing")
-    check(catalog[30:32] == b"\x55\xaa", "El Torito validation entry checksum sentinel is missing")
+    print(
+        f"  ISO base {iso_base}, El Torito catalog LBA {catalog_lba} "
+        f"(byte {catalog_offset}), first 64 bytes: {catalog.hex()}"
+    )
+    check(
+        catalog[0] == 0x01,
+        f"El Torito validation entry is missing: {catalog[:32].hex()}",
+    )
+    check(
+        catalog[30:32] == b"\x55\xaa",
+        f"El Torito validation entry is malformed: {catalog[:32].hex()}",
+    )
     platform = catalog[1]
     check(platform == 0xEF, f"El Torito platform id is 0x{platform:02x}, expected 0xEF (EFI)")
 
