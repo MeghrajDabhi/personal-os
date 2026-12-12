@@ -143,7 +143,15 @@ def main() -> int:
     try:
         partitions = parse_gpt(head)
         esp = [p for p in partitions if p["type"] == ESP_GUID]
-        check(bool(esp), "no EFI System Partition (type C12A7328-F81F-11D2-BA4B-00A0C93EC93B) in the GPT")
+        check(
+            bool(esp),
+            "no EFI System Partition (type C12A7328-F81F-11D2-BA4B-00A0C93EC93B) in the GPT; "
+            "found: "
+            + ", ".join(
+                f"partition {p['index']} type {p['type'].hex()} at LBA {p['first_lba']}"
+                for p in partitions
+            ),
+        )
 
         esp_start = esp[0]["first_lba"] * SECTOR
         check(esp_start + SECTOR <= size, "EFI System Partition lies outside the image")

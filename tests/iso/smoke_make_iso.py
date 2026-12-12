@@ -59,6 +59,10 @@ def main() -> int:
         return iso
 
     iso = run("normal", "smoke.iso")
+    subprocess.run(
+        ["xorriso", "-indev", str(iso), "-report_system_area", "plain"],
+        check=False,
+    )
     subprocess.run([sys.executable, str(CHECK), "--iso", str(iso)], check=True)
 
     # The derived-ISO mechanism the boot tests rely on: only the default entry

@@ -100,7 +100,7 @@ xorriso -as mkisofs \
     -appid "Personal OS $VERSION" \
     -publisher "Personal OS Project" \
     -preparer "build/iso/make-iso.sh" \
-    -append_partition 2 0xef "$EFI_IMG" \
+    -append_partition 2 C12A7328-F81F-11D2-BA4B-00A0C93EC93B "$EFI_IMG" \
     -appended_part_as_gpt \
     -e --interval:appended_partition_2:all:: \
     -no-emul-boot \
