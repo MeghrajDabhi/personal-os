@@ -326,7 +326,13 @@ impl Taskbar {
         let width = ctx.width as f32;
         let height = ctx.height as f32;
         let progress = self.progress();
+        // The SDK clears the buffer, but the bar owns this contract too: a
+        // hidden bar must never leave stale pixels behind when a host reuses a
+        // buffer (tests and the Wayland backend both do).
         if progress <= 0.01 {
+            for byte in pixels.iter_mut() {
+                *byte = 0;
+            }
             return;
         }
         let alpha = (progress * 255.0).clamp(0.0, 255.0) as u8;

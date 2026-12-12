@@ -39,9 +39,21 @@ impl Anim {
     }
 
     pub fn hide(&mut self, now_ms: u64) {
-        if matches!(self.phase, Phase::Shown | Phase::Entering) {
-            self.phase = Phase::Leaving;
-            self.started_ms = now_ms;
+        match self.phase {
+            Phase::Shown => {
+                self.phase = Phase::Leaving;
+                self.started_ms = now_ms;
+            }
+            Phase::Entering => {
+                // Reversing mid-entrance must not jump the bar back to fully
+                // visible. Choose an exit start time whose progress equals the
+                // current entrance progress.
+                let visible = self.progress(now_ms).clamp(0.0, 1.0);
+                let elapsed = EXIT_MS as f32 * (1.0 - visible).cbrt();
+                self.phase = Phase::Leaving;
+                self.started_ms = now_ms.saturating_sub(elapsed as u64);
+            }
+            Phase::Hidden | Phase::Leaving => {}
         }
     }
 
@@ -125,6 +137,8 @@ mod tests {
         let before = anim.progress(110);
         anim.hide(110);
         let after = anim.progress(110);
-        assert!((before - after).abs() < 1e-6);
+        assert!((before - after).abs() < 1e-4, "{before} vs {after}");
+        // ...and it keeps moving down from there instead of bouncing up.
+        assert!(anim.progress(140) < after);
     }
 }

@@ -265,7 +265,7 @@ fn missing_system_data_still_renders() {
         ..SystemStatus::default()
     });
     bar.on_input(&key(KEY_TAB));
-    bar.render(&ctx(0), &mut pixels);
+    bar.render(&ctx(32), &mut pixels);
     assert!(energy(&pixels) > 0, "the bar must render without any status data");
     // A disconnected Wi-Fi and absent volume/battery must not panic.
     bar.render(&ctx(400), &mut pixels);
