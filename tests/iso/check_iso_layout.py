@@ -145,15 +145,20 @@ def check_el_torito(image: Path, partitions: list[dict], iso_base: int, size: in
     check(entry[0] == 0x88, f"El Torito default entry is not bootable (indicator 0x{entry[0]:02x})")
     check(entry[1] == 0x00, f"El Torito default entry uses emulation mode 0x{entry[1]:02x}, expected none")
     load_rba = struct.unpack_from("<I", entry, 8)[0]
-    # xorriso addresses El Torito load segments in whole-image sectors, while
-    # other tools use ISO-filesystem-relative sectors; accept either reading.
-    candidates = {load_rba, iso_base // SECTOR + load_rba}
-    esp_starts = {partition["first_lba"] for partition in partitions if partition["type"] == ESP_GUID}
-    check(bool(esp_starts), "no EFI System Partition in the GPT")
+    # The load RBA is expressed in ISO logical blocks (2048 bytes here), not in
+    # 512-byte sectors, and xorriso counts them from the start of the image.
+    # Accept a filesystem-relative reading as well.
+    load_bytes = {iso_base + load_rba * 2048, load_rba * 2048}
+    esp_bytes = {
+        partition["first_lba"] * SECTOR
+        for partition in partitions
+        if partition["type"] == ESP_GUID
+    }
+    check(bool(esp_bytes), "no EFI System Partition in the GPT")
     check(
-        bool(candidates & esp_starts),
-        f"El Torito EFI entry points at LBA {load_rba}, "
-        f"the GPT EFI System Partition starts at {sorted(esp_starts)}",
+        bool(load_bytes & esp_bytes),
+        f"El Torito EFI entry points at bytes {sorted(load_bytes)}, "
+        f"the GPT EFI System Partition starts at bytes {sorted(esp_bytes)}",
     )
 
 
