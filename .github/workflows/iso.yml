@@ -51,7 +51,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential git wget curl bc rsync cpio unzip file \
-            libncurses-dev flex bison libssl-dev python3 \
+            libncurses-dev flex bison libssl-dev libelf-dev zlib1g-dev python3 \
             zstd squashfs-tools xorriso mtools dosfstools e2fsprogs \
             musl-tools qemu-system-x86 ovmf
 
