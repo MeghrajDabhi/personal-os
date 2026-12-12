@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NOVA</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <span>NOVA</span>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite">
+      <span class="dot" id="status-dot"></span>
+      <span id="status-text">checking system…</span>
+    </div>
+    <button class="ghost" id="open-settings" type="button">Settings</button>
+  </header>
+
+  <main class="layout">
+    <section class="chat" aria-label="Conversation">
+      <div class="messages" id="messages">
+        <article class="msg assistant">
+          <p>I can change this system: appearance, keybindings, applications, environments.
+          Configure a provider in <strong>Settings</strong>, then tell me what you want.</p>
+        </article>
+      </div>
+
+      <form class="composer" id="composer">
+        <label class="sr-only" for="input">Message</label>
+        <textarea id="input" rows="1" placeholder="Describe what NOVA should become…"
+                  autocomplete="off" spellcheck="false"></textarea>
+        <div class="composer-actions">
+          <button class="ghost" id="propose" type="button" title="Ask the model for a change plan">
+            Propose change
+          </button>
+          <button class="primary" type="submit">Send</button>
+        </div>
+      </form>
+    </section>
+
+    <aside class="review" aria-label="Pending change">
+      <header class="review-head">
+        <h2>Pending change</h2>
+        <span class="badge" id="plan-risk">none</span>
+      </header>
+
+      <div class="empty" id="plan-empty">
+        <p>No plan yet.</p>
+        <p class="muted">Send a request, then press <em>Propose change</em>.</p>
+      </div>
+
+      <div class="plan" id="plan" hidden>
+        <h3 id="plan-summary"></h3>
+        <p class="muted" id="plan-intent"></p>
+        <ul class="changes" id="plan-changes"></ul>
+        <div class="review-actions">
+          <button class="primary" id="approve" type="button">Approve &amp; apply</button>
+          <button class="ghost" id="reject" type="button">Reject</button>
+        </div>
+      </div>
+
+      <pre class="output" id="output" hidden></pre>
+
+      <section class="history" aria-label="Snapshots">
+        <h3>History</h3>
+        <div class="history-row">
+          <button class="ghost small" id="refresh-snapshots" type="button">Refresh</button>
+          <input id="snapshot-id" placeholder="snapshot id" aria-label="Snapshot id">
+          <button class="ghost small" id="restore" type="button">Restore</button>
+        </div>
+        <pre class="output small" id="snapshots" hidden></pre>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="settings" aria-label="Provider settings">
+    <form method="dialog" id="settings-form">
+      <h2>AI provider</h2>
+      <p class="muted">The endpoint and the key stay on this machine. The key is stored in the
+      root-only credential store and is never written to a config file or a log.</p>
+
+      <div class="grid">
+        <label>Provider id
+          <input name="id" value="main" required pattern="[a-z0-9_-]+">
+        </label>
+        <label>Kind
+          <select name="kind">
+            <option value="openai_compatible">OpenAI-compatible</option>
+            <option value="anthropic">Anthropic</option>
+          </select>
+        </label>
+        <label class="wide">Endpoint
+          <input name="endpoint" placeholder="https://api.example.com/v1" required>
+        </label>
+        <label class="wide">Model
+          <input name="model" placeholder="model-name" required>
+        </label>
+        <label class="wide">API key
+          <input name="key" type="password" autocomplete="off" placeholder="paste once, then save">
+        </label>
+      </div>
+
+      <div class="dialog-actions">
+        <button class="ghost" value="cancel" formnovalidate>Cancel</button>
+        <button class="primary" id="save-provider" value="default">Save</button>
+      </div>
+      <p class="error" id="settings-error" role="alert" hidden></p>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

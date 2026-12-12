@@ -12,6 +12,7 @@ members = [
     "crates/nova-sdk",
     "crates/nova-shell",
     "crates/nova-create",
+    "crates/nova-ai",
     "extensions/floating-taskbar",
 ]
 
