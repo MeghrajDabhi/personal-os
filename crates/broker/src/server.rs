@@ -169,7 +169,7 @@ pub mod unix {
         }
         Some(PeerContext {
             uid: cred.uid,
-            pid: cred.pid,
+            pid: cred.pid as u32,
             is_admin: cred.uid == 0,
         })
     }

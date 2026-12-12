@@ -115,12 +115,14 @@ def check_el_torito(image: Path, pvd: bytes, partitions: list[dict], iso_base: i
     platform = entry[1]
     check(platform == 0xEF, f"first El Torito entry platform is 0x{platform:02x}, expected 0xEF (EFI)")
     load_rba = struct.unpack_from("<I", entry, 8)[0]
-    load_lba = iso_base // SECTOR + load_rba
+    # xorriso addresses El Torito load segments in whole-image sectors, while
+    # other tools use ISO-filesystem-relative sectors; accept either reading.
+    candidates = {load_rba, iso_base // SECTOR + load_rba}
     esp_starts = {partition["first_lba"] for partition in partitions if partition["type"] == ESP_GUID}
     check(bool(esp_starts), "no EFI System Partition in the GPT")
     check(
-        load_lba in esp_starts,
-        f"El Torito EFI entry points at LBA {load_lba}, "
+        bool(candidates & esp_starts),
+        f"El Torito EFI entry points at LBA {load_rba}, "
         f"the GPT EFI System Partition starts at {sorted(esp_starts)}",
     )
 

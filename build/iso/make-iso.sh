@@ -78,7 +78,7 @@ printf '%s\n' "$VERSION" > "$STAGE/.disk/personalos-version"
 rm -f "$EFI_IMG"
 # 24 MiB is comfortably above the standalone GRUB size and FAT16 minimum.
 dd if=/dev/zero of="$EFI_IMG" bs=1M count=24 status=none
-mkfs.vfat -F 16 -n PERSONALOSEFI "$EFI_IMG" >/dev/null
+mkfs.vfat -F 16 -n POS-EFI "$EFI_IMG" >/dev/null
 mmd -i "$EFI_IMG" ::/EFI ::/EFI/BOOT
 mcopy -i "$EFI_IMG" "$BINARIES_DIR/efi-part/EFI/BOOT/bootx64.efi" ::/EFI/BOOT/BOOTX64.EFI
 

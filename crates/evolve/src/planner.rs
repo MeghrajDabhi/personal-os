@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use personalos_common::{Error, Risk};
+use personalos_common::{Error, Result, Risk};
 
 use crate::transaction::{safe_relative, Change, Store};
 
