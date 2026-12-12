@@ -1,0 +1,170 @@
+name: nova-iso
+
+# Builds NOVA-OS.iso: the base system plus sway, Mesa, Firefox and the AI
+# console. Boots it under QEMU/OVMF and proves that systemd, the AI service and
+# the graphical session all start.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-iso
+  cancel-in-progress: false
+
+env:
+  BR2_VERSION: "2026.02.3"
+  CARGO_TERM_COLOR: always
+  PERSONALOS_GIT_COMMIT: ${{ github.sha }}
+
+jobs:
+  build-nova-iso:
+    name: Build and boot-test NOVA-OS.iso
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git wget curl bc rsync cpio unzip file \
+            libncurses-dev flex bison libssl-dev libelf-dev zlib1g-dev python3 \
+            zstd squashfs-tools xorriso mtools dosfstools e2fsprogs \
+            musl-tools qemu-system-x86 ovmf
+
+      - name: Make scripts executable
+        run: |
+          chmod +x \
+            build/buildroot-external/board/personalos/post-build.sh \
+            build/buildroot-external/board/personalos/post-image.sh \
+            build/buildroot-external/board/nova/post-build.sh \
+            build/buildroot-external/board/nova/overlay/usr/bin/nova-session \
+            build/buildroot-external/board/nova/overlay/usr/bin/nova-open-console \
+            build/iso/make-iso.sh \
+            build/nova/fetch-firefox.sh \
+            build/buildroot-external/board/personalos/rootfs-overlay/usr/bin/personalos-boot-marker
+
+      - name: Install Rust (musl target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-nova-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'crates/**/Cargo.toml') }}
+          restore-keys: cargo-nova-${{ runner.os }}-
+
+      - name: Build the static services
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          AR_x86_64_unknown_linux_musl: ar
+        run: |
+          set -euo pipefail
+          cargo build --release --target x86_64-unknown-linux-musl \
+            -p personalos-cli -p personalos-broker -p personalos-agent \
+            -p personalos-evolve -p personalos-manager -p personalos-initramfs \
+            -p nova-ai
+
+          mkdir -p build/artifacts/bin
+          for name in personal personalos-broker personalos-agent personalos-evolve \
+                      personalos-manager nova-ai; do
+            cp "target/x86_64-unknown-linux-musl/release/$name" build/artifacts/bin/
+            file -b "build/artifacts/bin/$name" | grep -Eq 'statically linked|static-pie linked' \
+              || { echo "ERROR: $name is not static"; exit 1; }
+          done
+
+      - name: Build the initramfs
+        run: |
+          python3 build/initramfs/build-initramfs.py \
+            --init target/x86_64-unknown-linux-musl/release/personalos-initramfs \
+            --output build/artifacts/initramfs.img
+
+      - name: Fetch and verify Firefox
+        run: bash build/nova/fetch-firefox.sh build/artifacts/firefox
+
+      - name: Fetch Buildroot
+        run: |
+          wget -q "https://buildroot.org/downloads/buildroot-${BR2_VERSION}.tar.gz"
+          tar xf "buildroot-${BR2_VERSION}.tar.gz"
+
+      - name: Validate the defconfig symbols
+        run: |
+          python3 tests/build/check_defconfig_symbols.py \
+            --buildroot "buildroot-${BR2_VERSION}" \
+            --defconfig build/buildroot-external/configs/nova_defconfig
+
+      - name: Configure Buildroot
+        run: |
+          make -C "buildroot-${BR2_VERSION}" \
+            BR2_EXTERNAL="$PWD/build/buildroot-external" \
+            O="$PWD/build/output-nova" BR2_DL_DIR="$PWD/build/dl" \
+            nova_defconfig
+
+      - name: Build the image
+        env:
+          PERSONALOS_ISO_NAME: NOVA-OS.iso
+        run: |
+          make -C "buildroot-${BR2_VERSION}" \
+            BR2_EXTERNAL="$PWD/build/buildroot-external" \
+            O="$PWD/build/output-nova" BR2_DL_DIR="$PWD/build/dl" \
+            -j"$(nproc)" 2>&1 | tee build/nova-build.log
+
+      - name: Collect the ISO
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          test -f build/output-nova/images/NOVA-OS.iso
+          cp build/output-nova/images/NOVA-OS.iso dist/NOVA-OS.iso
+          cp build/output-nova/images/NOVA-OS.iso.sha256 dist/NOVA-OS.iso.sha256
+          ls -lh dist/
+
+      - name: Boot test - graphical session and AI service
+        run: |
+          python3 tests/boot/qemu_boot_test.py \
+            --iso dist/NOVA-OS.iso \
+            --mode normal \
+            --timeout 1800 \
+            --extra-marker NOVA_SESSION_STARTING \
+            --extra-marker "nova-ai listening"
+
+      - name: Upload the ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-OS-${{ github.sha }}
+          path: |
+            dist/NOVA-OS.iso
+            dist/NOVA-OS.iso.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-build-log-${{ github.sha }}
+          path: |
+            build/nova-build.log
+            build/output-nova/images/
+            build/output-nova/build/linux-*/.config
+          if-no-files-found: ignore
+          retention-days: 7

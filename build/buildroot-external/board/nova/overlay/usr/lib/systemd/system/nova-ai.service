@@ -1,0 +1,18 @@
+[Unit]
+Description=NOVA AI console service
+Documentation=file:///usr/share/nova/console/index.html
+After=local-fs.target
+Before=nova-session.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nova-ai --root / --state /var/lib/nova/ai-state --ui /usr/share/nova/console --evolve /usr/bin/personalos-evolve --port 8787
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=nova
+RuntimeDirectoryMode=0700
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

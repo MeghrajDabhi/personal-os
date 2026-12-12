@@ -149,6 +149,14 @@ def boot_once(args, expected_mode: str, timeout: float) -> str:
             f"--- serial tail ---\n{tail}\n--------------------"
         )
 
+    missing = [marker for marker in args.extra_marker if marker not in text]
+    if missing:
+        tail = "\n".join(text.splitlines()[-60:])
+        sys.exit(
+            f"error: guest did not print {missing} within {timeout}s\n"
+            f"--- serial tail ---\n{tail}\n--------------------"
+        )
+
     match = re.search(re.escape(BOOT_MARKER) + r" mode=(\w+)", text)
     found_mode = match.group(1) if match else "unknown"
     if found_mode != expected_mode:
@@ -170,6 +178,12 @@ def main() -> None:
     ap.add_argument("--usb", action="store_true", help="boot as a USB mass-storage device instead of a CD-ROM")
     ap.add_argument("--persist-image")
     ap.add_argument("--expect-persist-count", type=int)
+    ap.add_argument(
+        "--extra-marker",
+        action="append",
+        default=[],
+        help="additional string that must appear on the serial console",
+    )
     ap.add_argument(
         "--expect-no-persist",
         action="store_true",

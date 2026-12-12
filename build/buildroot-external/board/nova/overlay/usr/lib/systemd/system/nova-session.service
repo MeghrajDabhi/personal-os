@@ -1,0 +1,19 @@
+[Unit]
+Description=NOVA graphical session (sway)
+Documentation=file:///usr/share/personalos/README.md
+After=systemd-user-sessions.service systemd-logind.service nova-ai.service
+Conflicts=getty@tty1.service
+ConditionPathExists=/dev/dri/card0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nova-session
+Restart=always
+RestartSec=2
+StandardOutput=journal+console
+StandardError=journal+console
+PAMName=login
+TTYPath=/dev/tty1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,33 @@
+# NOVA session: deliberately almost empty.
+#
+# There is no panel, no dock and no desktop icons. The session starts the
+# terminal and the AI console; everything else is created from the console and
+# activated as an extension.
+
+set $mod Mod4
+
+font pango:DejaVu Sans 11
+default_border pixel 1
+hide_edge_borders smart
+
+# The terminal and the AI console are the only initial windows.
+exec /usr/bin/foot
+exec /usr/bin/nova-open-console
+
+bindsym $mod+Return exec /usr/bin/foot
+bindsym $mod+q kill
+bindsym $mod+Shift+e exit
+
+bindsym $mod+1 workspace 1
+bindsym $mod+2 workspace 2
+bindsym $mod+3 workspace 3
+bindsym $mod+4 workspace 4
+bindsym $mod+Shift+1 move container to workspace 1
+bindsym $mod+Shift+2 move container to workspace 2
+bindsym $mod+Shift+3 move container to workspace 3
+bindsym $mod+Shift+4 move container to workspace 4
+
+# Creating work/game spaces is done from the console; these bindings only move
+# between the first four so the machine is usable before anything is created.
+client.focused          #7aa2ff #7aa2ff #0a0d16 #7aa2ff #7aa2ff
+client.unfocused        #1a1d28 #1a1d28 #98a0b8 #1a1d28 #1a1d28

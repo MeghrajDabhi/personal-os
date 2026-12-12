@@ -1,0 +1,21 @@
+#!/bin/sh
+# Open the NOVA console in the browser, authenticated with the local token.
+set -eu
+
+token=""
+if [ -s /run/nova/ai-token ]; then
+    token=$(cat /run/nova/ai-token)
+fi
+
+if [ -n "$token" ]; then
+    url="http://127.0.0.1:8787/?token=$token"
+else
+    url="http://127.0.0.1:8787/"
+fi
+
+if [ -x /usr/bin/firefox ]; then
+    exec /usr/bin/firefox "$url"
+fi
+
+# No browser in the image: say so on the terminal instead of pretending.
+exec /usr/bin/foot -e sh -c "printf 'NOVA console: open %s in a browser\\n' \"$url\"; exec sh"

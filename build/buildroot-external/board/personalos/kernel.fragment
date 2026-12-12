@@ -150,3 +150,11 @@ CONFIG_INET=y
 CONFIG_DMIID=y
 CONFIG_EFI=y
 CONFIG_ZSTD_DECOMPRESS=y
+
+# --- Graphical session (sway + software rendering) ---
+# The session needs a KMS device at boot in VirtualBox and QEMU, and Firefox
+# needs user namespaces for its content sandbox.
+CONFIG_DRM_BOCHS=m
+CONFIG_DRM_VBOXVIDEO=m
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_USER_NS=y
