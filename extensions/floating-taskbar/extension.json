@@ -1,0 +1,17 @@
+{
+  "id": "floating-taskbar",
+  "name": "NOVA Floating Taskbar",
+  "version": "0.1.0",
+  "abi": 1,
+  "entry": "floating-taskbar",
+  "description": "Animated, auto-hiding floating taskbar with launchers, running indicators, Wi-Fi, volume, battery and a clock.",
+  "permissions": {
+    "status_battery": true,
+    "status_wifi": true,
+    "status_volume": true,
+    "status_running": true,
+    "launch": true,
+    "input_pointer": true,
+    "input_keyboard": true
+  }
+}

@@ -32,3 +32,6 @@ __pycache__/
 .idea/
 Thumbs.db
 .DS_Store
+
+# NOVA creation-engine evidence
+nova-artifacts/

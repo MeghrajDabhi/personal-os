@@ -1,0 +1,26 @@
+{
+  "screen": { "width": 1920, "height": 1080 },
+  "status": {
+    "battery_percent": 87,
+    "charging": true,
+    "wifi_connected": true,
+    "wifi_signal": 78,
+    "volume_percent": 42,
+    "clock": "09:41",
+    "running": ["code"],
+    "launchers": [
+      { "id": "work", "label": "Work", "command": "foot" },
+      { "id": "code", "label": "Code", "command": "code" },
+      { "id": "files", "label": "Files", "command": "thunar" },
+      { "id": "game", "label": "Game", "command": "gamescope" },
+      { "id": "music", "label": "Music", "command": "mpv" },
+      { "id": "settings", "label": "Settings", "command": "swaymsg" }
+    ]
+  },
+  "events": [
+    { "at_ms": 600, "event": { "PointerMotion": { "x": 960, "y": 1075 } } },
+    { "at_ms": 900, "event": { "PointerMotion": { "x": 640, "y": 1036 } } },
+    { "at_ms": 1000, "event": { "Button": { "button": 1, "pressed": true, "x": 640, "y": 1036 } } },
+    { "at_ms": 1800, "event": { "PointerMotion": { "x": 960, "y": 400 } } }
+  ]
+}

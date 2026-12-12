@@ -8,6 +8,11 @@ members = [
     "crates/agent",
     "crates/cli",
     "crates/initramfs",
+    "crates/nova-proto",
+    "crates/nova-sdk",
+    "crates/nova-shell",
+    "crates/nova-create",
+    "extensions/floating-taskbar",
 ]
 
 [workspace.package]
@@ -33,6 +38,8 @@ personalos-common = { path = "crates/common" }
 personalos-evolve = { path = "crates/evolve" }
 personalos-manager = { path = "crates/manager" }
 personalos-agent = { path = "crates/agent" }
+nova-ext-proto = { path = "crates/nova-proto" }
+nova-ext-sdk = { path = "crates/nova-sdk" }
 
 [profile.release]
 opt-level = "s"

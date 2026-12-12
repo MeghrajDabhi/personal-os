@@ -82,7 +82,9 @@ jobs:
             tests/build/check_defconfig_symbols.py \
             tests/build/check_kernel_config.py \
             tests/iso/check_iso_layout.py \
-            tests/iso/smoke_make_iso.py
+            tests/iso/smoke_make_iso.py \
+            tests/nova/assert_headless.py \
+            tests/nova/assert_rollback.py
 
       - name: ISO assembly smoke test (fake payloads, real xorriso)
         run: python tests/iso/smoke_make_iso.py
@@ -96,6 +98,7 @@ jobs:
           bash -n build/buildroot-external/board/personalos/post-image.sh
           bash -n build/iso/make-iso.sh
           bash -n build/buildroot-external/board/personalos/rootfs-overlay/usr/bin/personalos-boot-marker
+          bash -n tests/nova/e2e.sh
 
       - name: Scripts that make executes directly must be executable in git
         run: |
@@ -104,7 +107,8 @@ jobs:
             build/buildroot-external/board/personalos/post-build.sh \
             build/buildroot-external/board/personalos/post-image.sh \
             build/iso/make-iso.sh \
-            build/buildroot-external/board/personalos/rootfs-overlay/usr/bin/personalos-boot-marker
+            build/buildroot-external/board/personalos/rootfs-overlay/usr/bin/personalos-boot-marker \
+            tests/nova/e2e.sh
           do
             mode=$(git ls-files -s "$f" | cut -d' ' -f1)
             if [ "$mode" != "100755" ]; then

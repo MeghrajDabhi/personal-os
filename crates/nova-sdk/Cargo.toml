@@ -1,0 +1,8 @@
+[package]
+name = "nova-ext-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nova-ext-proto = { workspace = true }

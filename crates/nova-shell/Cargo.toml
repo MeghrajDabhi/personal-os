@@ -1,0 +1,14 @@
+[package]
+name = "nova-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nova-shell"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+nova-ext-proto = { workspace = true }

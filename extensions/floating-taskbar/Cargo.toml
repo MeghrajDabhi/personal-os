@@ -1,0 +1,20 @@
+[package]
+name = "floating-taskbar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "floating_taskbar"
+path = "src/lib.rs"
+
+[[bin]]
+name = "floating-taskbar"
+path = "src/main.rs"
+
+[dependencies]
+nova-ext-proto = { workspace = true }
+nova-ext-sdk = { workspace = true }
+
+[dev-dependencies]
+nova-ext-proto = { workspace = true }
