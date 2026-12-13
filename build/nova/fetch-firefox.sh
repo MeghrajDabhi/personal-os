@@ -30,8 +30,9 @@ dir="$(dirname "$final")"
 log "release: $file"
 log "source:  $final"
 
-curl -fsSL "$dir/SHA256SUMS" -o "$tmp/SHA256SUMS" || die "could not fetch SHA256SUMS"
-expected="$(awk -v name="$file" '$2 == name || $2 == "*" name { print $1 }' "$tmp/SHA256SUMS" | head -n 1)"
+curl -fsSL "$(dirname "$(dirname "$dir")")/SHA256SUMS" -o "$tmp/SHA256SUMS" \
+    || die "could not fetch SHA256SUMS"
+expected="$(awk -v name="$file" '$2 ~ ("(^|/)" name "$") { print $1 }' "$tmp/SHA256SUMS" | head -n 1)"
 [ -n "$expected" ] || die "no checksum for $file in SHA256SUMS"
 
 curl -fsSL "$final" -o "$tmp/$file" || die "download failed"

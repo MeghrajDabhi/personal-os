@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn parses_a_post_with_json_body() {
-        let raw = b"POST /api/chat?x=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 13\r\n\r\n{\"a\":\"bcd\"}\n";
+        let raw = b"POST /api/chat?x=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{\"a\":\"bcd\"}\n";
         let mut reader = Cursor::new(raw.to_vec());
         let request = read_request(&mut reader).unwrap().unwrap();
         assert_eq!(request.method, "POST");
