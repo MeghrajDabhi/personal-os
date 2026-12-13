@@ -170,6 +170,9 @@ jobs:
             BR2_DL_DIR="$PWD/build/dl" \
             -j"$(nproc)" 2>&1 | tee build/buildroot.log
 
+          # `bash -e` alone would take tee's status and hide a failed build.
+          set -o pipefail
+
       - name: Collect ISO
         run: |
           set -euo pipefail

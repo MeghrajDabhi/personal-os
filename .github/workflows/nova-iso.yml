@@ -129,6 +129,9 @@ jobs:
             O="$PWD/build/output-nova" BR2_DL_DIR="$PWD/build/dl" \
             -j"$(nproc)" 2>&1 | tee build/nova-build.log
 
+          # `bash -e` alone would take tee's status and hide a failed build.
+          set -o pipefail
+
       - name: Collect the ISO
         run: |
           set -euo pipefail
