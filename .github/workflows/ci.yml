@@ -80,11 +80,15 @@ jobs:
             build/initramfs/build-initramfs.py \
             tests/boot/qemu_boot_test.py \
             tests/build/check_defconfig_symbols.py \
+            tests/build/check_grub_embedded.py \
             tests/build/check_kernel_config.py \
             tests/iso/check_iso_layout.py \
             tests/iso/smoke_make_iso.py \
             tests/nova/assert_headless.py \
             tests/nova/assert_rollback.py
+
+      - name: GRUB embedded config has no unsupported syntax
+        run: python tests/build/check_grub_embedded.py
 
       - name: ISO assembly smoke test (fake payloads, real xorriso)
         run: python tests/iso/smoke_make_iso.py
