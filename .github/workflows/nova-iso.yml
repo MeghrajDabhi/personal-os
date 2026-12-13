@@ -143,6 +143,9 @@ jobs:
           python3 tests/boot/qemu_boot_test.py \
             --iso dist/NOVA-OS.iso \
             --mode normal \
+            --accel tcg \
+            --vga std \
+            --log-dir build/boot-logs/nova \
             --timeout 1800 \
             --extra-marker NOVA_SESSION_STARTING \
             --extra-marker "nova-ai listening"
@@ -164,6 +167,7 @@ jobs:
           name: nova-build-log-${{ github.sha }}
           path: |
             build/nova-build.log
+            build/boot-logs/
             build/output-nova/images/
             build/output-nova/build/linux-*/.config
           if-no-files-found: ignore

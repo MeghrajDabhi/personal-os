@@ -56,12 +56,18 @@ def qemu_binary() -> str:
     sys.exit("error: qemu-system-x86_64 not found")
 
 
-def accel_args() -> list[str]:
+def accel_args(mode: str) -> list[str]:
+    """CI runners expose /dev/kvm without usable nested virtualisation, so the
+    caller decides. `auto` keeps local runs fast but must never be trusted in
+    CI: a dead KVM makes QEMU exit before the guest prints a single byte."""
+    if mode == "kvm":
+        return ["-accel", "kvm", "-cpu", "host"]
+    if mode == "tcg":
+        # `-cpu max` is required because the image is built for x86-64-v2 and
+        # the default qemu64 model lacks SSE4.2/POPCNT.
+        return ["-accel", "tcg", "-cpu", "max"]
     if os.path.exists("/dev/kvm"):
         return ["-accel", "kvm", "-cpu", "host"]
-    # TCG is slow but works everywhere, including GitHub-hosted runners.
-    # `-cpu max` is required because the image is built for x86-64-v2 and the
-    # default qemu64 CPU model lacks SSE4.2/POPCNT.
     return ["-accel", "tcg", "-cpu", "max"]
 
 
@@ -79,7 +85,9 @@ def build_qemu_command(args, serial_path: Path, workdir: Path) -> list[str]:
         "-no-reboot",
         "-serial", f"file:{serial_path}",
     ]
-    cmd += accel_args()
+    cmd += accel_args(args.accel)
+    if args.vga:
+        cmd += ["-vga", args.vga]
 
     vars_src = find_first(OVMF_VARS_CANDIDATES)
     if vars_src:
@@ -126,27 +134,39 @@ def wait_for_marker(serial_path: Path, marker: str, timeout: float, proc) -> str
 
 def boot_once(args, expected_mode: str, timeout: float) -> str:
     workdir = Path(tempfile.mkdtemp(prefix="pos-boot-"))
-    serial = workdir / "serial.log"
+    if args.log_dir:
+        workdir = Path(args.log_dir)
+        workdir.mkdir(parents=True, exist_ok=True)
+    serial = workdir / f"serial-{expected_mode}{'-usb' if args.usb else ''}.log"
+    qemu_log = workdir / f"qemu-{expected_mode}{'-usb' if args.usb else ''}.log"
     cmd = build_qemu_command(args, serial, workdir)
     print(f"[boot] {' '.join(cmd)}", flush=True)
 
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    text = ""
-    try:
-        text = wait_for_marker(serial, BOOT_MARKER, timeout, proc)
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+    with qemu_log.open("wb") as errors:
+        proc = subprocess.Popen(cmd, stdout=errors, stderr=subprocess.STDOUT)
+        text = ""
+        try:
+            text = wait_for_marker(serial, BOOT_MARKER, timeout, proc)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+
+    qemu_tail = ""
+    if qemu_log.exists():
+        qemu_tail = "\n".join(
+            qemu_log.read_text(errors="replace").splitlines()[-30:]
+        )
 
     if BOOT_MARKER not in text:
         tail = "\n".join(text.splitlines()[-40:])
         sys.exit(
             f"error: guest did not reach {BOOT_MARKER} within {timeout}s\n"
-            f"--- serial tail ---\n{tail}\n--------------------"
+            f"--- serial tail ---\n{tail}\n"
+            f"--- qemu output ---\n{qemu_tail}\n--------------------"
         )
 
     missing = [marker for marker in args.extra_marker if marker not in text]
@@ -154,7 +174,8 @@ def boot_once(args, expected_mode: str, timeout: float) -> str:
         tail = "\n".join(text.splitlines()[-60:])
         sys.exit(
             f"error: guest did not print {missing} within {timeout}s\n"
-            f"--- serial tail ---\n{tail}\n--------------------"
+            f"--- serial tail ---\n{tail}\n"
+            f"--- qemu output ---\n{qemu_tail}\n--------------------"
         )
 
     match = re.search(re.escape(BOOT_MARKER) + r" mode=(\w+)", text)
@@ -183,6 +204,18 @@ def main() -> None:
         action="append",
         default=[],
         help="additional string that must appear on the serial console",
+    )
+    ap.add_argument(
+        "--accel",
+        choices=["auto", "kvm", "tcg"],
+        default="auto",
+        help="virtualisation backend; CI must use tcg",
+    )
+    ap.add_argument("--vga", default=None, help="QEMU -vga model (e.g. std)")
+    ap.add_argument(
+        "--log-dir",
+        default=None,
+        help="keep serial and QEMU logs in this directory",
     )
     ap.add_argument(
         "--expect-no-persist",

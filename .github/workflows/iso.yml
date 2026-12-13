@@ -201,6 +201,8 @@ jobs:
           python3 tests/boot/qemu_boot_test.py \
             --iso dist/PersonalOS-Core.iso \
             --mode normal \
+            --accel tcg \
+            --log-dir build/boot-logs/normal \
             --timeout 1200
 
       - name: Boot test - normal mode (UEFI USB mass storage, GPT ESP)
@@ -209,6 +211,8 @@ jobs:
             --iso dist/PersonalOS-Core.iso \
             --mode normal \
             --usb \
+            --accel tcg \
+            --log-dir build/boot-logs/normal-usb \
             --timeout 1200
 
       - name: Boot test - fresh mode (UEFI USB)
@@ -217,6 +221,8 @@ jobs:
             --iso build/output/images/PersonalOS-Core-fresh.iso \
             --mode fresh \
             --usb \
+            --accel tcg \
+            --log-dir build/boot-logs/fresh \
             --timeout 1200
 
       - name: Boot test - persistent mode (writes survive reboot)
@@ -235,6 +241,8 @@ jobs:
               --mode persistent \
               --persist-image persist.img \
               --expect-persist-count "$expected" \
+              --accel tcg \
+              --log-dir "build/boot-logs/persistent-$expected" \
               --timeout 1200
           done
 
@@ -249,6 +257,8 @@ jobs:
             --mode fresh \
             --persist-image persist.img \
             --expect-no-persist \
+            --accel tcg \
+            --log-dir build/boot-logs/fresh-persistence \
             --timeout 1200
 
           python3 tests/boot/qemu_boot_test.py \
@@ -256,6 +266,8 @@ jobs:
             --mode persistent \
             --persist-image persist.img \
             --expect-persist-count 4 \
+            --accel tcg \
+            --log-dir build/boot-logs/persistent-4 \
             --timeout 1200
 
       - name: Upload ISO artifact
@@ -276,6 +288,7 @@ jobs:
           name: buildroot-log-${{ github.sha }}
           path: |
             build/buildroot.log
+            build/boot-logs/
             build/output/images/
             build/output/build/linux-[0-9]*/.config
           if-no-files-found: ignore
