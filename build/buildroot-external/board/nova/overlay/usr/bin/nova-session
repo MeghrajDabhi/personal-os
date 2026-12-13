@@ -10,6 +10,8 @@ export XDG_RUNTIME_DIR=/run/nova
 export WLR_RENDERER=pixman
 export WLR_BACKENDS=drm
 export WLR_NO_HARDWARE_CURSORS=1
+export GALLIUM_DRIVER=llvmpipe
+export LIBGL_ALWAYS_SOFTWARE=1
 export MOZ_ENABLE_WAYLAND=1
 export MOZ_WEBRENDER=1
 
