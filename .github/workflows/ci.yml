@@ -78,6 +78,7 @@ jobs:
         run: |
           python -m py_compile \
             build/initramfs/build-initramfs.py \
+            tests/boot/ppm_to_png.py \
             tests/boot/qemu_boot_test.py \
             tests/build/check_defconfig_symbols.py \
             tests/build/check_generated_config.py \

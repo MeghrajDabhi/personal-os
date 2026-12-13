@@ -176,13 +176,25 @@ jobs:
             --mode normal \
             --accel tcg \
             --vga std \
+            --memory 4096 \
             --log-dir build/boot-logs/nova \
+            --screendump build/boot-logs/nova/desktop.ppm \
             --timeout 1800 \
             --extra-marker NOVA_SESSION_STARTING \
             --extra-marker "nova-ai listening" \
             --extra-marker NOVA_DRM_READY \
             --extra-marker NOVA_WAYLAND_READY \
             --extra-marker NOVA_CONSOLE_ALIVE
+
+      - name: Convert the desktop screenshot to PNG
+        if: always()
+        run: |
+          if [ -f build/boot-logs/nova/desktop.ppm ]; then
+            python3 tests/boot/ppm_to_png.py \
+              build/boot-logs/nova/desktop.ppm build/boot-logs/nova/desktop.png
+          else
+            echo "no screendump was captured"
+          fi
 
       - name: Upload boot evidence
         if: always()

@@ -17,6 +17,7 @@ import argparse
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -79,7 +80,7 @@ def build_qemu_command(args, serial_path: Path, workdir: Path) -> list[str]:
     cmd = [
         qemu_binary(),
         "-machine", "q35",
-        "-m", "2048",
+        "-m", str(args.memory),
         "-smp", "2",
         "-display", "none",
         "-no-reboot",
@@ -88,6 +89,12 @@ def build_qemu_command(args, serial_path: Path, workdir: Path) -> list[str]:
     cmd += accel_args(args.accel)
     if args.vga:
         cmd += ["-vga", args.vga]
+
+    if args.screendump:
+        # The display is disabled, but QEMU still owns a graphical console. The
+        # HMP monitor is how the test asks it for a PPM after the markers appear.
+        monitor = workdir / "monitor.sock"
+        cmd += ["-monitor", f"unix:{monitor},server,nowait"]
 
     vars_src = find_first(OVMF_VARS_CANDIDATES)
     if vars_src:
@@ -137,6 +144,45 @@ def wait_for_markers(serial_path: Path, markers: list[str], timeout: float, proc
     return text
 
 
+def request_screendump(workdir: Path, target: Path, timeout: float = 20) -> bool:
+    """Ask QEMU's HMP monitor for a PPM of the guest screen.
+
+    This is the only way to prove "a desktop is visible" from a headless CI
+    runner: serial output proves the compositor started, the dump proves it drew
+    something.
+    """
+    monitor = workdir / "monitor.sock"
+    deadline = time.time() + timeout
+    while time.time() < deadline and not monitor.exists():
+        time.sleep(0.2)
+    if not monitor.exists():
+        print(f"[boot] screendump: monitor socket {monitor} never appeared", flush=True)
+        return False
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(5)
+            sock.connect(str(monitor))
+            sock.sendall(f"screendump {target}\n".encode())
+            try:
+                sock.recv(4096)
+            except socket.timeout:
+                pass
+    except OSError as error:
+        print(f"[boot] screendump: {error}", flush=True)
+        return False
+
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if target.exists() and target.stat().st_size > 0:
+            print(f"[boot] screendump: {target} ({target.stat().st_size} bytes)", flush=True)
+            return True
+        time.sleep(0.5)
+    print(f"[boot] screendump: {target} was not written", flush=True)
+    return False
+
+
 def boot_once(args, expected_mode: str, timeout: float) -> str:
     workdir = Path(tempfile.mkdtemp(prefix="pos-boot-"))
     if args.log_dir:
@@ -153,6 +199,8 @@ def boot_once(args, expected_mode: str, timeout: float) -> str:
         text = ""
         try:
             text = wait_for_markers(serial, required, timeout, proc)
+            if args.screendump and all(marker in text for marker in required):
+                request_screendump(workdir, Path(args.screendump))
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -214,6 +262,17 @@ def main() -> None:
         help="virtualisation backend; CI must use tcg",
     )
     ap.add_argument("--vga", default=None, help="QEMU -vga model (e.g. std)")
+    ap.add_argument(
+        "--memory",
+        type=int,
+        default=2048,
+        help="guest RAM in MiB; the graphical image needs more than the console one",
+    )
+    ap.add_argument(
+        "--screendump",
+        default=None,
+        help="after all markers appear, save a PPM of the guest screen here",
+    )
     ap.add_argument(
         "--log-dir",
         default=None,
