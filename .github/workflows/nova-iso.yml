@@ -138,6 +138,17 @@ jobs:
           cp build/output-nova/images/NOVA-OS.iso.sha256 dist/NOVA-OS.iso.sha256
           ls -lh dist/
 
+      - name: Upload the ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-OS-${{ github.sha }}
+          path: |
+            dist/NOVA-OS.iso
+            dist/NOVA-OS.iso.sha256
+          if-no-files-found: error
+          if: always()
+          retention-days: 30
+
       - name: Boot test - graphical session and AI service
         run: |
           python3 tests/boot/qemu_boot_test.py \
@@ -149,16 +160,6 @@ jobs:
             --timeout 1800 \
             --extra-marker NOVA_SESSION_STARTING \
             --extra-marker "nova-ai listening"
-
-      - name: Upload the ISO
-        uses: actions/upload-artifact@v4
-        with:
-          name: NOVA-OS-${{ github.sha }}
-          path: |
-            dist/NOVA-OS.iso
-            dist/NOVA-OS.iso.sha256
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Upload logs on failure
         if: failure()

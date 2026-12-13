@@ -196,6 +196,18 @@ jobs:
           PERSONALOS_ISO_NAME=PersonalOS-Core-persistent.iso \
             ./build/iso/make-iso.sh build/output/images "$PWD"
 
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PersonalOS-Core-${{ github.sha }}
+          path: |
+            dist/PersonalOS-Core.iso
+            dist/PersonalOS-Core.iso.sha256
+            dist/PersonalOS-Core.build.json
+          if-no-files-found: error
+          if: always()
+          retention-days: 30
+
       - name: Boot test - normal mode (UEFI CD)
         run: |
           python3 tests/boot/qemu_boot_test.py \
@@ -269,17 +281,6 @@ jobs:
             --accel tcg \
             --log-dir build/boot-logs/persistent-4 \
             --timeout 1200
-
-      - name: Upload ISO artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: PersonalOS-Core-${{ github.sha }}
-          path: |
-            dist/PersonalOS-Core.iso
-            dist/PersonalOS-Core.iso.sha256
-            dist/PersonalOS-Core.build.json
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Upload build logs on failure
         if: failure()
