@@ -55,6 +55,38 @@ every push.
 Both cases are resolved by searching for the menu *file* rather than trusting
 the default root, which is why the search is file-first and label-second.
 
+## systemd must not own the directory that holds boot state
+
+The first working CD boot printed the marker with the wrong value:
+
+```
+PERSONALOS_BOOT_OK mode=unknown
+```
+
+`personalos-broker.service` declared `RuntimeDirectory=personalos`. systemd
+deletes a runtime directory recursively when the unit stops — including a
+restart, and the broker restarts every two seconds because its sandbox lists
+`/run/media` in `ReadWritePaths=` while that directory did not exist:
+
+```
+personalos-broker.service: Failed to set up mount namespacing: /run/media: No such file or directory
+personalos-broker.service: Main process exited, code=exited, status=226/NAMESPACE
+```
+
+The deletion removed `/run/personalos/boot.json`, which the initramfs writes
+before `switch_root`, and it would also have removed the mounted persistence and
+boot-media directories. The unit now has no `RuntimeDirectory=`; the directory
+is declared in `usr/lib/tmpfiles.d/personalos.conf` together with `/run/media`,
+so it belongs to the OS rather than to a service that can crash.
+
+`tests/build/check_runtime_state.py` fails CI if any unit again claims a
+`RuntimeDirectory=` that contains `/run/personalos`, or if tmpfiles stops
+declaring the directories sandboxed units need.
+
+The marker also lost its `ConditionPathExists=` and now reports
+`PERSONALOS_BOOT_STATE missing …` on the console, so a future failure names its
+cause instead of hiding behind `mode=unknown`.
+
 ## Kernel fragment path
 
 `nova_defconfig` used to reference `board/nova/kernel.fragment`, a file that was

@@ -8,9 +8,18 @@
 
 mode="unknown"
 if [ -r /run/personalos/boot.json ]; then
-    mode=$(sed -n 's/.*"mode": "\([a-z]*\)".*/\1/p' /run/personalos/boot.json)
+    # The initramfs writes exactly: { "mode": "normal", ... }. Keep the parse
+    # tolerant of spacing changes and say so on the console when the state file
+    # disappears, so a future log answers "was it missing or malformed?".
+    mode=$(sed -n 's/.*"mode"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' \
+        /run/personalos/boot.json | head -n 1)
+    [ -n "$mode" ] || mode="unknown"
+    if [ "$mode" = "unknown" ]; then
+        echo "PERSONALOS_BOOT_STATE unreadable /run/personalos/boot.json" > /dev/console
+    fi
+else
+    echo "PERSONALOS_BOOT_STATE missing /run/personalos/boot.json" > /dev/console
 fi
-[ -n "$mode" ] || mode="unknown"
 
 {
     echo "PERSONALOS_BOOT_OK mode=$mode"

@@ -2,8 +2,6 @@
 Description=Personal OS boot completion marker
 Documentation=https://github.com/personal-os
 After=personalos-broker.service
-Wants=personalos-broker.service
-ConditionPathExists=/run/personalos/boot.json
 
 [Service]
 Type=oneshot

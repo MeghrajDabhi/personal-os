@@ -82,6 +82,7 @@ jobs:
             tests/build/check_defconfig_symbols.py \
             tests/build/check_grub_embedded.py \
             tests/build/check_kernel_config.py \
+            tests/build/check_runtime_state.py \
             tests/iso/check_iso_layout.py \
             tests/iso/smoke_make_iso.py \
             tests/nova/assert_headless.py \
@@ -89,6 +90,9 @@ jobs:
 
       - name: GRUB embedded config has no unsupported syntax
         run: python tests/build/check_grub_embedded.py
+
+      - name: /run state is not owned by a restarted unit
+        run: python tests/build/check_runtime_state.py
 
       - name: ISO assembly smoke test (fake payloads, real xorriso)
         run: python tests/iso/smoke_make_iso.py

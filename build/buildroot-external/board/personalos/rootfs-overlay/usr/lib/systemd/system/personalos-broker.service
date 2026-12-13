@@ -9,10 +9,15 @@ Type=simple
 ExecStart=/usr/bin/personalos-broker --root / --state /var/lib/personalos --socket /run/personalos/control.sock
 Restart=on-failure
 RestartSec=2
-RuntimeDirectory=personalos
-RuntimeDirectoryMode=0755
 StateDirectory=personalos
 LogsDirectory=personalos
+
+# /run/personalos is deliberately NOT a RuntimeDirectory=. systemd removes a
+# RuntimeDirectory recursively when the unit stops or restarts, and the broker
+# restarts on failure. That directory also contains the initramfs-written
+# /run/personalos/boot.json and the mounted persistence and boot media, so a
+# broker crash must never delete system state. usr/lib/tmpfiles.d/personalos.conf
+# creates it at boot instead.
 
 # The broker is the only component that mutates the system, so it keeps a small
 # and explicit set of privileges and no ability to gain more.
