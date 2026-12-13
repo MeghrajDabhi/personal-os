@@ -115,17 +115,22 @@ def build_qemu_command(args, serial_path: Path, workdir: Path) -> list[str]:
     return cmd
 
 
-def wait_for_marker(serial_path: Path, marker: str, timeout: float, proc) -> str:
+def wait_for_markers(serial_path: Path, markers: list[str], timeout: float, proc) -> str:
+    """Block until every marker has been printed.
+
+    Returning on the first marker used to kill QEMU before later services could
+    log anything, which made the graphical markers unobservable.
+    """
     deadline = time.time() + timeout
     text = ""
     while time.time() < deadline:
+        if serial_path.exists():
+            text = serial_path.read_text(errors="replace")
+            if all(marker in text for marker in markers):
+                return text
         if proc.poll() is not None:
             # QEMU exited on its own (e.g. reboot); read what we have.
             break
-        if serial_path.exists():
-            text = serial_path.read_text(errors="replace")
-            if marker in text:
-                return text
         time.sleep(2)
     if serial_path.exists():
         text = serial_path.read_text(errors="replace")
@@ -142,11 +147,12 @@ def boot_once(args, expected_mode: str, timeout: float) -> str:
     cmd = build_qemu_command(args, serial, workdir)
     print(f"[boot] {' '.join(cmd)}", flush=True)
 
+    required = [BOOT_MARKER, *args.extra_marker]
     with qemu_log.open("wb") as errors:
         proc = subprocess.Popen(cmd, stdout=errors, stderr=subprocess.STDOUT)
         text = ""
         try:
-            text = wait_for_marker(serial, BOOT_MARKER, timeout, proc)
+            text = wait_for_markers(serial, required, timeout, proc)
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -161,22 +167,18 @@ def boot_once(args, expected_mode: str, timeout: float) -> str:
             qemu_log.read_text(errors="replace").splitlines()[-30:]
         )
 
-    if BOOT_MARKER not in text:
-        tail = "\n".join(text.splitlines()[-40:])
+    missing = [marker for marker in required if marker not in text]
+    if missing:
+        tail = "\n".join(text.splitlines()[-80:])
         sys.exit(
-            f"error: guest did not reach {BOOT_MARKER} within {timeout}s\n"
+            f"error: guest missing markers {missing} within {timeout}s\n"
             f"--- serial tail ---\n{tail}\n"
             f"--- qemu output ---\n{qemu_tail}\n--------------------"
         )
 
-    missing = [marker for marker in args.extra_marker if marker not in text]
-    if missing:
-        tail = "\n".join(text.splitlines()[-60:])
-        sys.exit(
-            f"error: guest did not print {missing} within {timeout}s\n"
-            f"--- serial tail ---\n{tail}\n"
-            f"--- qemu output ---\n{qemu_tail}\n--------------------"
-        )
+    print("[boot] all markers present:", ", ".join(required), flush=True)
+    for line in text.splitlines()[-40:]:
+        print(f"[serial] {line}", flush=True)
 
     match = re.search(re.escape(BOOT_MARKER) + r" mode=(\w+)", text)
     found_mode = match.group(1) if match else "unknown"

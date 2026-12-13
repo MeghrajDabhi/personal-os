@@ -1,9 +1,9 @@
 #!/bin/sh
 # Start the NOVA graphical session.
 #
-# sway owns the screen and the input devices. Everything is logged to the
-# serial console so the automated boot test can prove the session really came
-# up, not just systemd.
+# sway owns the screen and the input devices. Every state change is echoed to
+# the serial console so the automated boot test can prove the compositor and the
+# console window really came up, not just systemd.
 set -eu
 
 export XDG_RUNTIME_DIR=/run/nova
@@ -23,9 +23,31 @@ echo "NOVA_SESSION_STARTING"
 # console already authenticated. A missing token is not fatal: the UI asks for
 # the token instead.
 i=0
-while [ ! -s /run/nova/ai-token ] && [ "$i" -lt 50 ]; do
+while [ ! -s /run/nova/ai-token ] && [ "$i" -lt 10 ]; do
     i=$((i + 1))
-    sleep 0.1
+    sleep 1
 done
 
-exec /usr/bin/sway --config /etc/sway/config
+# Run sway as a child so the socket can be reported and its exit code logged.
+sway --config /etc/sway/config &
+sway_pid=$!
+
+i=0
+while [ ! -S "$XDG_RUNTIME_DIR/wayland-1" ] && [ "$i" -lt 30 ]; do
+    i=$((i + 1))
+    sleep 1
+    if ! kill -0 "$sway_pid" 2>/dev/null; then
+        break
+    fi
+done
+
+if [ -S "$XDG_RUNTIME_DIR/wayland-1" ]; then
+    echo "NOVA_WAYLAND_READY"
+else
+    echo "NOVA_WAYLAND_MISSING"
+fi
+
+wait "$sway_pid"
+status=$?
+echo "NOVA_SESSION_EXITED status=$status"
+exit "$status"

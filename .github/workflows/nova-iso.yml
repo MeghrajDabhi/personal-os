@@ -139,6 +139,7 @@ jobs:
           ls -lh dist/
 
       - name: Upload the ISO
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-OS-${{ github.sha }}
@@ -146,7 +147,6 @@ jobs:
             dist/NOVA-OS.iso
             dist/NOVA-OS.iso.sha256
           if-no-files-found: error
-          if: always()
           retention-days: 30
 
       - name: Boot test - graphical session and AI service
@@ -159,7 +159,18 @@ jobs:
             --log-dir build/boot-logs/nova \
             --timeout 1800 \
             --extra-marker NOVA_SESSION_STARTING \
-            --extra-marker "nova-ai listening"
+            --extra-marker "nova-ai listening" \
+            --extra-marker NOVA_WAYLAND_READY \
+            --extra-marker NOVA_CONSOLE_ALIVE
+
+      - name: Upload boot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-boot-evidence-${{ github.sha }}
+          path: build/boot-logs/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload logs on failure
         if: failure()

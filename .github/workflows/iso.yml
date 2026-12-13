@@ -197,6 +197,7 @@ jobs:
             ./build/iso/make-iso.sh build/output/images "$PWD"
 
       - name: Upload ISO artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: PersonalOS-Core-${{ github.sha }}
@@ -205,7 +206,6 @@ jobs:
             dist/PersonalOS-Core.iso.sha256
             dist/PersonalOS-Core.build.json
           if-no-files-found: error
-          if: always()
           retention-days: 30
 
       - name: Boot test - normal mode (UEFI CD)
@@ -281,6 +281,15 @@ jobs:
             --accel tcg \
             --log-dir build/boot-logs/persistent-4 \
             --timeout 1200
+
+      - name: Upload boot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-boot-evidence-${{ github.sha }}
+          path: build/boot-logs/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload build logs on failure
         if: failure()

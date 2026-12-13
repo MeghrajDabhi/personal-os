@@ -1,6 +1,10 @@
 #!/bin/sh
 # Open the NOVA console in the browser, authenticated with the local token.
-set -eu
+#
+# The process is supervised just long enough to tell the difference between
+# "the browser is up" and "the browser died on a missing library", and that
+# verdict is written to the serial console for the boot test.
+set -u
 
 token=""
 if [ -s /run/nova/ai-token ]; then
@@ -14,8 +18,18 @@ else
 fi
 
 if [ -x /usr/bin/firefox ]; then
-    exec /usr/bin/firefox "$url"
+    /usr/bin/firefox "$url" &
+    pid=$!
+    sleep 15
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "NOVA_CONSOLE_ALIVE"
+        wait "$pid"
+    else
+        wait "$pid"
+        echo "NOVA_CONSOLE_EXITED status=$?"
+    fi
+    exit 0
 fi
 
 # No browser in the image: say so on the terminal instead of pretending.
-exec /usr/bin/foot -e sh -c "printf 'NOVA console: open %s in a browser\\n' \"$url\"; exec sh"
+exec /usr/bin/foot -e sh -c "printf 'NOVA console: open %s in a browser\n' \"$url\"; exec sh"
