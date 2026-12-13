@@ -16,6 +16,12 @@ export WLR_BACKENDS=drm
 export WLR_NO_HARDWARE_CURSORS=1
 export GALLIUM_DRIVER=llvmpipe
 export LIBGL_ALWAYS_SOFTWARE=1
+# libseat is built with both the systemd-logind and the builtin backend. This
+# session deliberately has no logind session (systemd is built without PAM), so
+# select the in-process backend explicitly instead of relying on fallback order.
+export LIBSEAT_BACKEND=builtin
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=sway
 export MOZ_ENABLE_WAYLAND=1
 export MOZ_WEBRENDER=1
 
