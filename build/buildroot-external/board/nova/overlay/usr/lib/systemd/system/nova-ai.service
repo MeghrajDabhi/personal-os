@@ -9,8 +9,10 @@ Type=simple
 ExecStart=/usr/bin/nova-ai --root / --state /var/lib/nova/ai-state --ui /usr/share/nova/console --evolve /usr/bin/personalos-evolve --port 8787
 Restart=on-failure
 RestartSec=2
-RuntimeDirectory=nova
-RuntimeDirectoryMode=0700
+# /run/nova is deliberately NOT a RuntimeDirectory=: it holds the bearer token
+# and the session's Wayland socket, and systemd deletes a RuntimeDirectory
+# recursively on every restart of this unit. usr/lib/tmpfiles.d/personalos.conf
+# creates it (0700) at boot.
 StandardOutput=journal+console
 StandardError=journal+console
 

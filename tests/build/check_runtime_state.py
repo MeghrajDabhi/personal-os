@@ -26,10 +26,11 @@ TMPFILES = ROOT / "personalos/rootfs-overlay/usr/lib/tmpfiles.d/personalos.conf"
 # Paths composed by the initramfs or by mounts that services depend on.
 PROTECTED = {
     "/run/personalos": "initramfs boot state, persistence and boot-media mounts",
+    "/run/nova": "the AI bearer token and the session's Wayland socket",
 }
 
 # Directories a sandboxed unit expects to exist at start.
-REQUIRED = {"/run/personalos", "/run/media"}
+REQUIRED = {"/run/personalos", "/run/media", "/run/nova"}
 
 
 def unit_files() -> list[Path]:
@@ -43,6 +44,11 @@ def runtime_directories(unit: Path) -> list[str]:
         if line.startswith("RuntimeDirectory="):
             values.extend(part for part in line.split("=", 1)[1].split() if part)
     return [value if value.startswith("/") else f"/run/{value}" for value in values]
+
+
+def as_option(value: str) -> str:
+    """Render /run/foo the way a unit would spell it: RuntimeDirectory=foo."""
+    return value.removeprefix("/run/")
 
 
 def declared_tmpfiles() -> set[str]:
@@ -67,7 +73,7 @@ def main() -> int:
             for protected, why in PROTECTED.items():
                 if protected == runtime or protected.startswith(runtime + "/"):
                     problems.append(
-                        f"{unit}: RuntimeDirectory={runtime.lstrip('/')} makes systemd "
+                        f"{unit}: RuntimeDirectory={as_option(runtime)} makes systemd "
                         f"delete {protected} on every restart ({why})"
                     )
 
