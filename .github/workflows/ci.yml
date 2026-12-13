@@ -80,6 +80,7 @@ jobs:
             build/initramfs/build-initramfs.py \
             tests/boot/qemu_boot_test.py \
             tests/build/check_defconfig_symbols.py \
+            tests/build/check_generated_config.py \
             tests/build/check_grub_embedded.py \
             tests/build/check_kernel_config.py \
             tests/build/check_runtime_state.py \

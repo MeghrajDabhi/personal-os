@@ -1,0 +1,38 @@
+# Symbols the NOVA graphical image must actually have after `make nova_defconfig`.
+# Kconfig silently drops entries with unmet dependencies, so assert the result,
+# not the defconfig text. See tests/build/check_generated_config.py.
+BR2_INIT_SYSTEMD
+BR2_PACKAGE_SYSTEMD
+BR2_PACKAGE_SYSTEMD_LOGIND
+BR2_PACKAGE_SYSTEMD_NETWORKD
+BR2_PACKAGE_BUSYBOX
+
+# Kernel modules must reach the image: bochs/virtio-gpu are built as modules.
+BR2_LINUX_KERNEL
+
+# Mesa: software GLES2 for wlroots' gles2 renderer on a KMS device.
+BR2_PACKAGE_MESA3D
+BR2_PACKAGE_MESA3D_GALLIUM_DRIVER
+BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE
+BR2_PACKAGE_MESA3D_OPENGL_EGL
+BR2_PACKAGE_MESA3D_OPENGL_ES
+BR2_PACKAGE_MESA3D_GBM
+
+# Compositor, terminal, seat management, keyboard data.
+BR2_PACKAGE_WLROOTS
+BR2_PACKAGE_SWAY
+BR2_PACKAGE_FOOT
+BR2_PACKAGE_LIBINPUT
+BR2_PACKAGE_LIBDRM
+BR2_PACKAGE_SEATD
+BR2_PACKAGE_SEATD_BUILTIN
+BR2_PACKAGE_XKEYBOARD_CONFIG
+BR2_PACKAGE_LIBXKBCOMMON
+
+# Firefox runtime and the desktop toolkit it needs.
+BR2_PACKAGE_LIBGTK3
+BR2_PACKAGE_LIBGTK3_WAYLAND
+BR2_PACKAGE_FONTCONFIG
+BR2_PACKAGE_DEJAVU
+BR2_PACKAGE_DBUS
+BR2_PACKAGE_ALSA_LIB

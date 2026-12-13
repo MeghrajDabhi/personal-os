@@ -120,6 +120,11 @@ jobs:
             O="$PWD/build/output-nova" BR2_DL_DIR="$PWD/build/dl" \
             nova_defconfig
 
+      - name: Assert the generated config kept the graphics stack
+        run: |
+          python3 tests/build/check_generated_config.py \
+            --config build/output-nova/.config
+
       - name: Configure kernel and verify the fragment
         run: |
           set -euo pipefail

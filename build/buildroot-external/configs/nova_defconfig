@@ -82,8 +82,12 @@ BR2_TARGET_ROOTFS_SQUASHFS4_ZSTD=y
 BR2_TARGET_ROOTFS_SQUASHFS_BS_128K=y
 
 # --- Graphics stack (software rendering first: works in VirtualBox/QEMU) ---
+# llvmpipe is the faster software rasteriser, but Buildroot gates it on
+# BR2_PACKAGE_MESA3D_LLVM and silently drops the symbol without it. softpipe is
+# the same Gallium software path without pulling LLVM (~100 MB) into a live
+# image. wlroots uses it through Mesa's kms_swrast GBM driver.
 BR2_PACKAGE_MESA3D=y
-BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_LLVMPIPE=y
+BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y
 BR2_PACKAGE_MESA3D_OPENGL_EGL=y
 BR2_PACKAGE_MESA3D_OPENGL_ES=y

@@ -87,6 +87,21 @@ The marker also lost its `ConditionPathExists=` and now reports
 `PERSONALOS_BOOT_STATE missing …` on the console, so a future failure names its
 cause instead of hiding behind `mode=unknown`.
 
+## A defconfig line is not a configured feature
+
+`nova_defconfig` asked for `BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_LLVMPIPE=y`. That
+symbol `depends on BR2_PACKAGE_MESA3D_LLVM`, which the defconfig never enabled,
+so Kconfig silently discarded it. The build still produced a Mesa, just one
+without any software rasteriser — and sway needs one on a KMS device with no GPU
+acceleration.
+
+The image now uses `softpipe`, the same Gallium software path without LLVM, and
+`.github/workflows/nova-iso.yml` runs
+`tests/build/check_generated_config.py --config build/output-nova/.config`
+after `make nova_defconfig`. It reads the generated `.config` and fails if any
+of the symbols in `tests/build/nova_required_config.txt` is not `y`, so the
+next silently dropped dependency is a red build instead of a black screen.
+
 ## Kernel fragment path
 
 `nova_defconfig` used to reference `board/nova/kernel.fragment`, a file that was
