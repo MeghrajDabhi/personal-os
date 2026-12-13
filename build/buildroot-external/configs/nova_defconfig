@@ -92,7 +92,12 @@ BR2_PACKAGE_MESA3D_GBM=y
 # sway is the session host: it owns the screen, tiles windows and supports
 # wlr-layer-shell, which the extension host needs for panels.
 BR2_PACKAGE_SWAY=y
+# logind exists in this image, so Buildroot would not select the in-process
+# libseat backend on its own. The session runs outside a logind session (there
+# is no PAM), which means libseat's builtin backend is what actually grants DRM
+# and input access.
 BR2_PACKAGE_SEATD=y
+BR2_PACKAGE_SEATD_BUILTIN=y
 BR2_PACKAGE_LIBINPUT=y
 BR2_PACKAGE_LIBDRM=y
 BR2_PACKAGE_PIXMAN=y
@@ -119,8 +124,12 @@ BR2_PACKAGE_XLIB_LIBXCOMPOSITE=y
 BR2_PACKAGE_XLIB_LIBXDAMAGE=y
 BR2_PACKAGE_XLIB_LIBXT=y
 BR2_PACKAGE_LIBXCB=y
+BR2_PACKAGE_LIBXKBCOMMON=y
+BR2_PACKAGE_XLIB_LIBXI=y
 BR2_PACKAGE_XCB_UTIL_CURSOR=y
 BR2_PACKAGE_XCB_UTIL_IMAGE=y
 BR2_PACKAGE_XCB_UTIL_WM=y
+BR2_PACKAGE_SHARED_MIME_INFO=y
+BR2_PACKAGE_HICOLOR_ICON_THEME=y
 BR2_PACKAGE_LIBGLIB2=y
 BR2_PACKAGE_LIBFFI=y

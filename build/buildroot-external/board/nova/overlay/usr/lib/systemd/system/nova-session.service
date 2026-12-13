@@ -12,8 +12,6 @@ Restart=always
 RestartSec=2
 StandardOutput=journal+console
 StandardError=journal+console
-PAMName=login
-TTYPath=/dev/tty1
 
 [Install]
 WantedBy=multi-user.target
