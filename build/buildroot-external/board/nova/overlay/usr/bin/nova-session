@@ -60,8 +60,20 @@ fi
 sway --config /etc/sway/config &
 sway_pid=$!
 
+# sway names its socket with wl_display_add_socket_auto(): wayland-0 when the
+# runtime directory is empty, wayland-1 or higher when another compositor is
+# running. Waiting for a fixed name would report a false negative on a clean
+# boot, so look for whichever socket sway actually created.
+socket=""
 i=0
-while [ ! -S "$XDG_RUNTIME_DIR/wayland-1" ] && [ "$i" -lt 30 ]; do
+while [ "$i" -lt 30 ]; do
+    for candidate in "$XDG_RUNTIME_DIR"/wayland-*; do
+        if [ -S "$candidate" ]; then
+            socket="$candidate"
+            break
+        fi
+    done
+    [ -n "$socket" ] && break
     i=$((i + 1))
     sleep 1
     if ! kill -0 "$sway_pid" 2>/dev/null; then
@@ -69,8 +81,8 @@ while [ ! -S "$XDG_RUNTIME_DIR/wayland-1" ] && [ "$i" -lt 30 ]; do
     fi
 done
 
-if [ -S "$XDG_RUNTIME_DIR/wayland-1" ]; then
-    echo "NOVA_WAYLAND_READY"
+if [ -n "$socket" ]; then
+    echo "NOVA_WAYLAND_READY socket=$(basename "$socket")"
 else
     echo "NOVA_WAYLAND_MISSING"
 fi
