@@ -302,6 +302,7 @@ jobs:
           path: |
             build/buildroot.log
             build/boot-logs/
+            build/output/.config
             build/output/images/
             build/output/build/linux-[0-9]*/.config
           if-no-files-found: ignore

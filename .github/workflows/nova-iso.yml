@@ -213,6 +213,7 @@ jobs:
           path: |
             build/nova-build.log
             build/boot-logs/
+            build/output-nova/.config
             build/output-nova/images/
             build/output-nova/build/linux-*/.config
           if-no-files-found: ignore
