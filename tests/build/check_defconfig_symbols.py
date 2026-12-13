@@ -20,6 +20,8 @@ from pathlib import Path
 
 CONFIG_RE = re.compile(r"^\s*(?:menu)?config\s+([A-Za-z0-9_]+)\s*$")
 ASSIGNMENT_RE = re.compile(r"^(BR2_[A-Za-z0-9_]+)=(.*)$")
+# $(BR2_EXTERNAL_PERSONALOS_PATH)/board/nova/kernel.fragment and friends
+EXTERNAL_PATH_RE = re.compile(r"\$\(BR2_EXTERNAL_[A-Z0-9_]+_PATH\)/([^\s\"']+)")
 
 
 def kconfig_symbols(buildroot: Path) -> set[str]:
@@ -49,6 +51,25 @@ def defconfig_symbols(defconfig: Path) -> list[str]:
         if match:
             used.append(match.group(1))
     return used
+
+
+def referenced_paths(defconfig: Path) -> list[str]:
+    """Every path the defconfig points at inside the BR2_EXTERNAL tree.
+
+    Buildroot fails late and cryptically when a referenced file is missing
+    ("Kconfig file or fragment ... does not exist"), usually after the expensive
+    toolchain build. Catching it here turns an hour into a second.
+    """
+    paths: list[str] = []
+    for line in defconfig.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        for match in EXTERNAL_PATH_RE.finditer(line):
+            value = match.group(1).rstrip(",")
+            if value not in paths:
+                paths.append(value)
+    return paths
 
 
 def external_symbols(external_tree: Path) -> set[str]:
@@ -90,17 +111,29 @@ def main() -> int:
     used = defconfig_symbols(args.defconfig)
 
     missing = [symbol for symbol in used if symbol not in known]
+    absent = [path for path in referenced_paths(args.defconfig) if not (args.external / path).exists()]
 
     print(f"checked {len(used)} symbols from {args.defconfig}")
     print(f"Buildroot tree: {args.buildroot} ({len(known)} known symbols)")
+
+    failed = False
     if missing:
+        failed = True
         print("", file=sys.stderr)
         print("Unknown symbols (they would be silently ignored):", file=sys.stderr)
         for symbol in missing:
             print(f"  {symbol}", file=sys.stderr)
+    if absent:
+        failed = True
+        print("", file=sys.stderr)
+        print(f"Paths referenced by the defconfig but missing from {args.external}:", file=sys.stderr)
+        for path in absent:
+            print(f"  {path}", file=sys.stderr)
+    if failed:
         return 1
 
     print("all symbols are declared by Buildroot")
+    print("all referenced BR2_EXTERNAL paths exist")
     return 0
 
 

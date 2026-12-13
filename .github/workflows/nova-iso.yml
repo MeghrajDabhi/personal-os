@@ -120,6 +120,18 @@ jobs:
             O="$PWD/build/output-nova" BR2_DL_DIR="$PWD/build/dl" \
             nova_defconfig
 
+      - name: Configure kernel and verify the fragment
+        run: |
+          set -euo pipefail
+          make -C "buildroot-${BR2_VERSION}" \
+            BR2_EXTERNAL="$PWD/build/buildroot-external" \
+            O="$PWD/build/output-nova" \
+            BR2_DL_DIR="$PWD/build/dl" \
+            linux-configure
+          python3 tests/build/check_kernel_config.py \
+            --fragment build/buildroot-external/board/personalos/kernel.fragment \
+            --config 'build/output-nova/build/linux-[0-9]*/.config'
+
       - name: Build the image
         env:
           PERSONALOS_ISO_NAME: NOVA-OS.iso

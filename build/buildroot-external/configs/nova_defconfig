@@ -63,12 +63,12 @@ BR2_LINUX_KERNEL=y
 BR2_LINUX_KERNEL_LATEST_VERSION=y
 BR2_LINUX_KERNEL_USE_DEFCONFIG=y
 BR2_LINUX_KERNEL_DEFCONFIG="x86_64"
-BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_PERSONALOS_PATH)/board/nova/kernel.fragment"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_PERSONALOS_PATH)/board/personalos/kernel.fragment"
 
 # --- Bootloader (GRUB2 EFI, hybrid ISO) ---
 BR2_TARGET_GRUB2=y
 BR2_TARGET_GRUB2_X86_64_EFI=y
-BR2_TARGET_GRUB2_BUILTIN_MODULES_EFI="boot linux normal configfile search search_label part_gpt part_msdos iso9660 fat echo test true serial terminal sleep reboot halt"
+BR2_TARGET_GRUB2_BUILTIN_MODULES_EFI="boot linux normal configfile search search_fs_file search_label part_gpt part_msdos iso9660 fat echo test true serial terminal sleep reboot halt"
 BR2_TARGET_GRUB2_BUILTIN_CONFIG_EFI="$(BR2_EXTERNAL_PERSONALOS_PATH)/board/personalos/grub-embedded.cfg"
 
 # --- Root filesystem ---
