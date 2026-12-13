@@ -70,6 +70,7 @@ step "run the activated extension headlessly"
   --extension "$ext/current/bin/$id" \
   --frames 480 \
   --events tests/nova/events.json \
+  --permissions "$ext/current/permissions.json" \
   --out "$repo/nova-artifacts/frames" \
   --summary "$repo/nova-artifacts/summary-1.json" \
   --snapshot-every 40
@@ -94,6 +95,7 @@ step "run the rolled-back generation again"
   --extension "$ext/current/bin/$id" \
   --frames 120 \
   --events tests/nova/events.json \
+  --permissions "$ext/current/permissions.json" \
   --summary "$repo/nova-artifacts/summary-rollback.json" >/dev/null
 test -s "$repo/nova-artifacts/summary-rollback.json"
 

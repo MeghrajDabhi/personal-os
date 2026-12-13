@@ -32,8 +32,14 @@ log "source:  $final"
 
 curl -fsSL "$(dirname "$(dirname "$dir")")/SHA256SUMS" -o "$tmp/SHA256SUMS" \
     || die "could not fetch SHA256SUMS"
-expected="$(awk -v name="$file" '$2 ~ ("(^|/)" name "$") { print $1 }' "$tmp/SHA256SUMS" | head -n 1)"
-[ -n "$expected" ] || die "no checksum for $file in SHA256SUMS"
+
+# SHA256SUMS lists every locale and architecture, so match the full relative
+# path from the release directory, not just the file name.
+relative="$(printf '%s' "$final" | sed -n 's#.*/releases/[^/]*/##p')"
+[ -n "$relative" ] || die "could not derive the release-relative path from $final"
+expected="$(awk -v path="$relative" '$2 == path { print $1 }' "$tmp/SHA256SUMS" | head -n 1)"
+[ -n "$expected" ] || die "no checksum for $relative in SHA256SUMS"
+log "checksum entry: $expected  $relative"
 
 curl -fsSL "$final" -o "$tmp/$file" || die "download failed"
 printf '%s  %s\n' "$expected" "$tmp/$file" | sha256sum -c - || die "checksum mismatch"
