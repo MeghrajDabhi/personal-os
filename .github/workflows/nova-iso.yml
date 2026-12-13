@@ -163,6 +163,7 @@ jobs:
             --timeout 1800 \
             --extra-marker NOVA_SESSION_STARTING \
             --extra-marker "nova-ai listening" \
+            --extra-marker NOVA_DRM_READY \
             --extra-marker NOVA_WAYLAND_READY \
             --extra-marker NOVA_CONSOLE_ALIVE
 

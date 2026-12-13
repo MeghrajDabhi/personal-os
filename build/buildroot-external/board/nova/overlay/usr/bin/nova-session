@@ -28,6 +28,21 @@ while [ ! -s /run/nova/ai-token ] && [ "$i" -lt 10 ]; do
     sleep 1
 done
 
+# The KMS node appears asynchronously after the module loads, so wait for it
+# instead of letting the unit be skipped by a start-time condition.
+i=0
+while [ ! -e /dev/dri/card0 ] && [ "$i" -lt 30 ]; do
+    i=$((i + 1))
+    sleep 1
+done
+
+if [ -e /dev/dri/card0 ]; then
+    echo "NOVA_DRM_READY"
+else
+    echo "NOVA_DRM_MISSING"
+    exit 1
+fi
+
 # Run sway as a child so the socket can be reported and its exit code logged.
 sway --config /etc/sway/config &
 sway_pid=$!
