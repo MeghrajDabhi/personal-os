@@ -3,11 +3,16 @@ Description=NOVA graphical session (sway)
 Documentation=file:///usr/share/personalos/README.md
 After=systemd-user-sessions.service systemd-logind.service nova-ai.service
 Conflicts=getty@tty1.service
+# A compositor that cannot start (wrong renderer, missing DRM node) would
+# otherwise restart every two seconds forever and bury the serial console in
+# identical log lines. Five attempts are enough to show a transient failure.
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/nova-session
-Restart=always
+Restart=on-failure
 RestartSec=2
 StandardOutput=journal+console
 StandardError=journal+console
