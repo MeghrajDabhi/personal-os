@@ -122,18 +122,28 @@ def build_qemu_command(args, serial_path: Path, workdir: Path) -> list[str]:
     return cmd
 
 
-def wait_for_markers(serial_path: Path, markers: list[str], timeout: float, proc) -> str:
+def wait_for_markers(
+    serial_path: Path,
+    markers: list[str],
+    timeout: float,
+    proc,
+    ready_pattern: str | None = None,
+) -> str:
     """Block until every marker has been printed.
 
     Returning on the first marker used to kill QEMU before later services could
-    log anything, which made the graphical markers unobservable.
+    log anything, which made the graphical markers unobservable. An optional
+    regex can delay termination until a marker's value is complete too (for
+    example `PERSONALOS_PERSIST_OK count=<digits>`).
     """
     deadline = time.time() + timeout
     text = ""
     while time.time() < deadline:
         if serial_path.exists():
             text = serial_path.read_text(errors="replace")
-            if all(marker in text for marker in markers):
+            markers_present = all(marker in text for marker in markers)
+            pattern_ready = ready_pattern is None or re.search(ready_pattern, text)
+            if markers_present and pattern_ready:
                 return text
         if proc.poll() is not None:
             # QEMU exited on its own (e.g. reboot); read what we have.
@@ -194,11 +204,19 @@ def boot_once(args, expected_mode: str, timeout: float) -> str:
     print(f"[boot] {' '.join(cmd)}", flush=True)
 
     required = [BOOT_MARKER, *args.extra_marker]
+    ready_pattern = None
+    if args.expect_persist_count is not None:
+        # The boot marker prints PERSONALOS_BOOT_OK before it updates the
+        # counter and syncs the persistence partition. Without waiting for the
+        # persist marker too, the harness killed QEMU in that gap on boot 3 and
+        # reported a missing counter that the guest was still writing.
+        required.append(PERSIST_MARKER)
+        ready_pattern = re.escape(PERSIST_MARKER) + r" count=\d+"
     with qemu_log.open("wb") as errors:
         proc = subprocess.Popen(cmd, stdout=errors, stderr=subprocess.STDOUT)
         text = ""
         try:
-            text = wait_for_markers(serial, required, timeout, proc)
+            text = wait_for_markers(serial, required, timeout, proc, ready_pattern)
             if args.screendump and all(marker in text for marker in required):
                 request_screendump(workdir, Path(args.screendump))
         finally:
