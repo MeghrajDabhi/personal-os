@@ -91,6 +91,11 @@ BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y
 BR2_PACKAGE_MESA3D_OPENGL_EGL=y
 BR2_PACKAGE_MESA3D_OPENGL_ES=y
+# Firefox's libxul.so references gdk_x11_display_get_xdisplay even when it runs
+# on Wayland, so GTK3 must be built with its X11 GDK backend. That backend
+# depends on BR2_PACKAGE_HAS_LIBGL, which only Mesa's GLX option provides;
+# without it Kconfig silently drops BR2_PACKAGE_LIBGTK3_X11 below.
+BR2_PACKAGE_MESA3D_OPENGL_GLX=y
 BR2_PACKAGE_MESA3D_GBM=y
 
 # sway is the session host: it owns the screen, tiles windows and supports

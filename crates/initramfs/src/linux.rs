@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use personalos_common::cmdline::{BootMode, Cmdline};
 
@@ -277,24 +277,59 @@ fn invalid(message: &str) -> io::Error {
 /// Try every block device as an ISO9660 filesystem. Using a content check
 /// (`/NOVA/nova-root.squashfs`) instead of a label means no udev or blkid is
 /// required in the initramfs.
+///
+/// Poll for up to 30 seconds: block devices are not all present when PID 1
+/// starts. A USB stick attached through xHCI is enumerated asynchronously and
+/// was observed appearing ~1s after the first scan, which made a single-pass
+/// scan fail with "boot medium not found" even though the stick booted GRUB and
+/// the kernel correctly. Each device is attempted once so a newly appearing
+/// disk is picked up without retrying partitions that do not hold the ISO.
 fn find_boot_medium() -> Option<(String, String)> {
-    let mut candidates = block_devices();
-    // Partitions first: the ISO filesystem lives in partition 1 of a USB stick.
-    candidates.sort_by_key(|(_, is_partition, _)| !*is_partition);
+    const TIMEOUT: Duration = Duration::from_secs(30);
+    let start = Instant::now();
+    let mut tried: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut next_wait_log = 2u64;
 
-    for (name, _is_partition, _) in candidates {
-        let device = format!("/dev/{name}");
-        if !Path::new(&device).exists() {
-            continue;
-        }
-        if mount(&device, MEDIA_DIR, "iso9660", libc::MS_RDONLY, None).is_ok() {
-            if Path::new(MEDIA_DIR).join("NOVA/nova-root.squashfs").exists() {
-                return Some((device, MEDIA_DIR.to_string()));
+    loop {
+        let mut candidates = block_devices();
+        // Partitions first: the ISO filesystem lives in partition 1 of a USB stick.
+        candidates.sort_by_key(|(_, is_partition, _)| !*is_partition);
+
+        for (name, _is_partition, _) in candidates {
+            let device = format!("/dev/{name}");
+            if !Path::new(&device).exists() {
+                continue;
             }
-            let _ = umount(MEDIA_DIR);
+            if !tried.insert(name) {
+                continue;
+            }
+            if mount(&device, MEDIA_DIR, "iso9660", libc::MS_RDONLY, None).is_ok() {
+                if Path::new(MEDIA_DIR).join("NOVA/nova-root.squashfs").exists() {
+                    return Some((device, MEDIA_DIR.to_string()));
+                }
+                let _ = umount(MEDIA_DIR);
+            }
         }
+
+        let elapsed = start.elapsed();
+        if elapsed >= TIMEOUT {
+            klog(&format!(
+                "initramfs: boot medium not found after {}s (tried {} block devices)",
+                elapsed.as_secs(),
+                tried.len()
+            ));
+            return None;
+        }
+        if elapsed.as_secs() >= next_wait_log {
+            klog(&format!(
+                "initramfs: waiting for boot medium ({}s elapsed, {} block devices tried)",
+                elapsed.as_secs(),
+                tried.len()
+            ));
+            next_wait_log += 2;
+        }
+        std::thread::sleep(Duration::from_millis(250));
     }
-    None
 }
 
 /// (name, is_partition, size_sectors)

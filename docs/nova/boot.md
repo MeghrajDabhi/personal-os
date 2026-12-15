@@ -116,3 +116,46 @@ Both defconfigs now share `board/personalos/kernel.fragment`, and
 `tests/build/check_defconfig_symbols.py` resolves every
 `$(BR2_EXTERNAL_PERSONALOS_PATH)/...` reference against the tree before the
 build starts.
+
+## USB storage is enumerated after PID 1 starts scanning
+
+The first UEFI USB/GPT boot reached GRUB, loaded the kernel and started the
+initramfs, then failed:
+
+```
+initramfs: boot mode = normal
+/dev/sr0: Can't open blockdev
+initramfs: FATAL: boot medium not found (no ISO9660 filesystem with /NOVA/nova-root.squashfs)
+```
+
+The USB disk appeared in the kernel log only afterwards:
+
+```
+[    2.614085] scsi 6:0:0:0: Direct-Access     QEMU     QEMU HARDDISK
+[    2.640932]  sda: sda1 sda2 sda3
+```
+
+`find_boot_medium()` used to scan `/sys/class/block` once, at about 1.6s, and
+give up. It now polls for up to 30 seconds, attempting each newly appearing
+block device once, and logs how long it has waited. The ISO's GPT partition 1
+is the ISO9660 filesystem and partition 2 is the EFI System Partition.
+
+## Firefox needs GTK3's X11 GDK symbols even on Wayland
+
+With sway rendering through softpipe and the Wayland socket ready, Firefox
+still exited immediately:
+
+```
+XPCOMGlueLoad error for file /opt/firefox/libxul.so:
+/opt/firefox/libxul.so: undefined symbol: gdk_x11_display_get_xdisplay
+Couldn't load XPCOM.
+NOVA_CONSOLE_EXITED status=255
+```
+
+`nova_defconfig` did ask for `BR2_PACKAGE_LIBGTK3_X11=y`, but that backend
+`depends on BR2_PACKAGE_HAS_LIBGL`. Mesa's GLX option is what selects
+`BR2_PACKAGE_HAS_LIBGL`, and the defconfig only enabled EGL and GLES. Kconfig
+therefore dropped the X11 backend a second time without a warning. The image
+now enables `BR2_PACKAGE_MESA3D_OPENGL_GLX=y`, and both
+`BR2_PACKAGE_LIBGTK3_X11` and `BR2_PACKAGE_HAS_LIBGL` are asserted by
+`tests/build/check_generated_config.py`.
