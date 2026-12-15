@@ -116,6 +116,11 @@ BR2_PACKAGE_FOOT=y
 BR2_PACKAGE_DEJAVU=y
 BR2_PACKAGE_FONTCONFIG=y
 
+# foot refuses to start in a non-UTF-8 locale and exits with
+# "invalid locale, and failed to find a fallback". glibc only ships C/POSIX
+# unless locale data is generated; Firefox also warned about the missing locale.
+BR2_GENERATE_LOCALE="C.UTF-8"
+
 # Toolkit and libraries the Firefox runtime needs
 BR2_PACKAGE_LIBGTK3=y
 BR2_PACKAGE_LIBGTK3_WAYLAND=y

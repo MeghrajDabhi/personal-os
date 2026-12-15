@@ -41,3 +41,7 @@ BR2_PACKAGE_FONTCONFIG
 BR2_PACKAGE_DEJAVU
 BR2_PACKAGE_DBUS
 BR2_PACKAGE_ALSA_LIB
+
+# foot exits on a non-UTF-8 locale; glibc only has C/POSIX unless locale data
+# is generated. The exact value is asserted, not just the symbol's presence.
+BR2_GENERATE_LOCALE=C.UTF-8

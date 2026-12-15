@@ -1,9 +1,11 @@
 #!/bin/sh
 # Open the NOVA console in the browser, authenticated with the local token.
 #
-# The process is supervised just long enough to tell the difference between
-# "the browser is up" and "the browser died on a missing library", and that
-# verdict is written to the serial console for the boot test.
+# The process is supervised until the browser has really mapped its window in
+# the compositor (not merely until a PID exists: a crashed background child is
+# a zombie and `kill -0` still succeeds on it), and the verdict is written to
+# the serial console for the boot test. The terminal window is reported too so
+# a locale failure that kills foot is visible in CI.
 set -u
 
 token=""
@@ -17,19 +19,97 @@ else
     url="http://127.0.0.1:8787/"
 fi
 
-if [ -x /usr/bin/firefox ]; then
-    /usr/bin/firefox "$url" &
-    pid=$!
-    sleep 15
-    if kill -0 "$pid" 2>/dev/null; then
-        echo "NOVA_CONSOLE_ALIVE"
-        wait "$pid"
+if [ ! -x /usr/bin/firefox ]; then
+    # No browser in the image: say so on the terminal instead of pretending.
+    exec /usr/bin/foot -e sh -c "printf 'NOVA console: open %s in a browser\n' \"$url\"; exec sh"
+fi
+
+# Query sway directly over its own IPC socket rather than assuming SWAYSOCK was
+# exported to us. Raw output keeps the tree compact for grep.
+sway_tree() {
+    for sock in "$XDG_RUNTIME_DIR"/sway-ipc.*.sock; do
+        [ -S "$sock" ] || continue
+        if /usr/bin/swaymsg -s "$sock" -r -t get_tree 2>/dev/null; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Report S/Z/X/gone from /proc instead of relying on signal 0, which also
+# succeeds for an unreaped zombie.
+proc_state() {
+    if [ -r "/proc/$1/status" ]; then
+        state=$(sed -n 's/^State:[[:space:]]*\([A-Z]\).*/\1/p' "/proc/$1/status")
+        if [ -n "$state" ]; then
+            printf '%s\n' "$state"
+        else
+            printf 'unknown\n'
+        fi
     else
-        wait "$pid"
-        echo "NOVA_CONSOLE_EXITED status=$?"
+        printf 'gone\n'
     fi
+}
+
+report_exit() {
+    wait "$pid"
+    status=$?
+    echo "NOVA_CONSOLE_EXITED status=$status"
+    exit 1
+}
+
+/usr/bin/firefox "$url" &
+pid=$!
+
+term=0
+mapped=0
+i=0
+while [ "$i" -lt 120 ]; do
+    state=$(proc_state "$pid")
+    case "$state" in
+        gone|Z|X) report_exit ;;
+    esac
+    tree=$(sway_tree || true)
+    if [ "$term" -eq 0 ] && printf '%s' "$tree" | grep -Eq '"app_id"[[:space:]]*:[[:space:]]*"foot"'; then
+        term=1
+        echo "NOVA_TERMINAL_WINDOW"
+    fi
+    if printf '%s' "$tree" | grep -Eq '"app_id"[[:space:]]*:[[:space:]]*"(org\.mozilla\.)?firefox"'; then
+        mapped=1
+        break
+    fi
+    i=$((i + 1))
+    sleep 1
+done
+
+if [ "$mapped" -eq 1 ]; then
+    # Let the compositor present the first frame and the page paint before the
+    # boot test captures its screendump.
+    sleep 5
+    state=$(proc_state "$pid")
+    case "$state" in
+        gone|Z|X) report_exit ;;
+    esac
+    if [ "$term" -eq 0 ]; then
+        tree=$(sway_tree || true)
+        if printf '%s' "$tree" | grep -Eq '"app_id"[[:space:]]*:[[:space:]]*"foot"'; then
+            term=1
+            echo "NOVA_TERMINAL_WINDOW"
+        else
+            echo "NOVA_TERMINAL_MISSING"
+        fi
+    fi
+    echo "NOVA_CONSOLE_WINDOW_MAPPED pid=$pid"
+    echo "NOVA_CONSOLE_ALIVE pid=$pid"
+    wait "$pid"
+    status=$?
+    echo "NOVA_CONSOLE_EXITED status=$status"
     exit 0
 fi
 
-# No browser in the image: say so on the terminal instead of pretending.
-exec /usr/bin/foot -e sh -c "printf 'NOVA console: open %s in a browser\n' \"$url\"; exec sh"
+state=$(proc_state "$pid")
+tree=$(sway_tree || true)
+app_ids=$(printf '%s' "$tree" | grep -o '"app_id"[[:space:]]*:[[:space:]]*"[^"]*"' | tr '\n' ' ')
+echo "NOVA_CONSOLE_NO_WINDOW state=$state sway_app_ids=$app_ids"
+[ "$term" -eq 1 ] || echo "NOVA_TERMINAL_MISSING"
+exit 1

@@ -184,6 +184,8 @@ jobs:
             --extra-marker "nova-ai listening" \
             --extra-marker NOVA_DRM_READY \
             --extra-marker NOVA_WAYLAND_READY \
+            --extra-marker NOVA_TERMINAL_WINDOW \
+            --extra-marker NOVA_CONSOLE_WINDOW_MAPPED \
             --extra-marker NOVA_CONSOLE_ALIVE
 
       - name: Convert the desktop screenshot to PNG

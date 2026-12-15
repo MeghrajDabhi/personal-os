@@ -36,13 +36,30 @@ def parse_config(path: Path) -> dict[str, str]:
     return values
 
 
-def requirements(path: Path) -> list[str]:
-    symbols: list[str] = []
+def requirements(path: Path) -> list[tuple[str, str]]:
+    """Return (symbol, expected) pairs.
+
+    A bare symbol must equal `y`. `SYMBOL=value` asserts an exact string value
+    (outer quotes are optional), so a string option Kconfig silently drops is
+    caught just like a dropped boolean.
+    """
+    wanted: list[tuple[str, str]] = []
     for line in path.read_text().splitlines():
         line = line.split("#", 1)[0].strip()
-        if line:
-            symbols.append(line)
-    return symbols
+        if not line:
+            continue
+        if "=" in line:
+            symbol, value = line.split("=", 1)
+            wanted.append((symbol.strip(), value.strip().strip('"')))
+        else:
+            wanted.append((line, "y"))
+    return wanted
+
+
+def unquote(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        return value[1:-1]
+    return value
 
 
 def main() -> int:
@@ -60,14 +77,21 @@ def main() -> int:
 
     actual = parse_config(args.config)
     required = requirements(args.requirements)
-    missing = [symbol for symbol in required if actual.get(symbol) != "y"]
+    missing: list[str] = []
+    for symbol, expected in required:
+        value = actual.get(symbol)
+        if expected == "y":
+            if value != "y":
+                missing.append(f"  {symbol} = {value or 'missing'}")
+        elif value is None or unquote(value) != expected:
+            missing.append(f"  {symbol} = {value or 'missing'} (required {expected})")
 
     print(f"checked {len(required)} required symbols in {args.config}")
     if missing:
         print("", file=sys.stderr)
         print("Required options that Kconfig dropped or disabled:", file=sys.stderr)
-        for symbol in missing:
-            print(f"  {symbol} = {actual.get(symbol, 'missing')}", file=sys.stderr)
+        for entry in missing:
+            print(entry, file=sys.stderr)
         print(
             "\nA symbol is dropped when its `depends on` are not met; enabling the\n"
             "missing dependency is usually the fix. Do not remove the requirement.",

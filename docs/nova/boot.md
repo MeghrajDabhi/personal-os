@@ -159,3 +159,46 @@ therefore dropped the X11 backend a second time without a warning. The image
 now enables `BR2_PACKAGE_MESA3D_OPENGL_GLX=y`, and both
 `BR2_PACKAGE_LIBGTK3_X11` and `BR2_PACKAGE_HAS_LIBGL` are asserted by
 `tests/build/check_generated_config.py`.
+
+## A green boot test was hiding a dead terminal and an unmapped browser
+
+The run on `fba2b78` printed `PERSONALOS_BOOT_OK`, `NOVA_WAYLAND_READY` and
+`NOVA_CONSOLE_ALIVE`, and exited zero. Its `desktop.png` nevertheless showed
+only this text on a dark screen:
+
+```
+error: foot: invalid locale, and failed to find a fallback
+```
+
+The serial log carried foot's own diagnostics just before Firefox's warnings:
+
+```
+ err: main.c:440: setlocale() failed. The most common cause is that the configured locale is not available, or has been misspelled
+ err: main.c:497: invalid locale, and failed to find a fallback
+```
+
+glibc starts with only the `C`/`POSIX` character set unless locale data is
+generated, and `nova-session` did not set a UTF-8 locale either. foot refuses
+to run in that state; Firefox and GTK fell back to `C` with warnings. The
+screenshot only showed foot's fatal message because the old
+`nova-open-console` waited a fixed 15 seconds, checked `kill -0` (which also
+succeeds for an unreaped zombie), and emitted `NOVA_CONSOLE_ALIVE` without
+checking that Firefox had a mapped window. The boot test then asked for the
+screendump immediately, before the console UI existed.
+
+The fix is threefold:
+
+- `nova_defconfig` sets `BR2_GENERATE_LOCALE="C.UTF-8"`, `etc/locale.conf`
+  and `nova-session` export `LANG=C.UTF-8`/`LC_ALL=C.UTF-8`, and
+  `tests/build/nova_required_config.txt` asserts the generated `.config`
+  actually kept `BR2_GENERATE_LOCALE=C.UTF-8`.
+- `nova-open-console` polls sway's IPC tree over its own socket with
+  `/usr/bin/swaymsg -s "$sock" -r -t get_tree`. It reports
+  `NOVA_TERMINAL_WINDOW` only when an `app_id` of `foot` is present,
+  `NOVA_CONSOLE_WINDOW_MAPPED` only when Firefox's window exists, waits five
+  more seconds for the first frame, and only then prints `NOVA_CONSOLE_ALIVE`.
+  Missing windows produce `NOVA_TERMINAL_MISSING` or
+  `NOVA_CONSOLE_NO_WINDOW` instead.
+- `.github/workflows/nova-iso.yml` requires `NOVA_TERMINAL_WINDOW`,
+  `NOVA_CONSOLE_WINDOW_MAPPED` and `NOVA_CONSOLE_ALIVE` as boot markers, so
+  the test fails if either the terminal or the browser never maps a window.
