@@ -257,10 +257,21 @@ The image has Mesa 26.0.1 built with the `softpipe` and `virgl` Gallium
 drivers only; `/usr/lib/dri` contains `kms_swrast_dri.so`, `swrast_dri.so`
 and `virtio_gpu_dri.so`, but no `vmwgfx_dri.so` (Buildroot's SVGA driver is
 off). On QEMU's bochs device Mesa falls back to kms_swrast; on vmwgfx its
-loader insists on the missing vmwgfx driver. `nova-session` now exports
-`MESA_LOADER_DRIVER_OVERRIDE=kms_swrast` so both VMSVGA and bochs use the
-built software KMS driver. This was verified live over the VirtualBox serial
-console on the booted `e6979a3` ISO: with the override, sway reported
-`NOVA_WAYLAND_READY socket=wayland-1`, foot mapped, Firefox loaded
-`http://127.0.0.1:8787/` (`GET /`, `/style.css`, `/app.js`, `/api/status`
-all 200), and the screenshot showed the NOVA console UI beside the terminal.
+loader insists on the missing vmwgfx driver.
+
+`nova-session` now reads the DRM driver name from
+`/sys/class/drm/card0/device/uevent` and exports
+`MESA_LOADER_DRIVER_OVERRIDE=kms_swrast` only when it is `vmwgfx`. This was
+verified live over the VirtualBox serial console on the booted `e6979a3` ISO:
+with the override, sway reported `NOVA_WAYLAND_READY socket=wayland-1`, foot
+mapped, Firefox loaded `http://127.0.0.1:8787/` (`GET /`, `/style.css`,
+`/app.js`, `/api/status` all 200), and the screenshot showed the NOVA console
+UI beside the terminal.
+
+The override must stay conditional. Run `49815890139` exported it
+unconditionally and failed the QEMU boot test with `DRI2: failed to get
+compatible render device`, because bochs has no render node and its normal
+software fallback is what works. The same run produced a valid ISO artifact,
+so the failure was isolated to the boot test's QEMU graphics path. The final
+image logs `NOVA_DRM_DRIVER driver=<name>` so the selected path is visible in
+the serial evidence.
