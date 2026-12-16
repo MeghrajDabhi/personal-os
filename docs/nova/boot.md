@@ -219,6 +219,12 @@ Core ISO (`firmware=efi64`, VMSVGA, UART file). The guest reached
 `PERSONALOS_BOOT_OK mode=normal` after 25 seconds, and a VirtualBox screenshot
 showed the Personal OS banner and `personalos login:` on the virtual screen.
 
+The same UEFI/VMSVGA test with the pre-fix NOVA-OS.iso (`be096d8`) booted the
+kernel and printed `PERSONALOS_BOOT_OK mode=normal`, then
+`NOVA_DRM_MISSING` after 55 seconds. VBoxVGA is not a usable fallback here:
+VirtualBox's EFI firmware crashed before the guest started, so VMSVGA is the
+tested VirtualBox path.
+
 VirtualBox's default VMSVGA adapter is driven by Linux's `vmwgfx`, not by
 `vboxvideo`. The image previously loaded only `bochs` and `vboxvideo`, so a
 VMSVGA guest booted the kernel but never got `/dev/dri/card0`; `nova-session`
