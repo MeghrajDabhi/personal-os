@@ -83,11 +83,33 @@ while [ "$i" -lt 120 ]; do
 done
 
 if [ "$mapped" -eq 1 ]; then
-    # Let the compositor present the first frame and the page paint before the
-    # boot test captures its screendump. Firefox maps its window before it has
-    # requested the console URL, so a short sleep captures an empty New Tab;
-    # the serial log proves the request arrives several seconds later.
-    sleep 12
+    # A mapped Firefox window is not yet the NOVA page: Firefox maps its
+    # "New Tab" window before it has requested the console URL. The scene only
+    # proves the console is up once the document's <title>NOVA</title> appears
+    # in the compositor's window title. Waiting for the title, instead of a
+    # fixed sleep, is what stops the CI screenshot from capturing New Tab.
+    page=0
+    i=0
+    while [ "$i" -lt 120 ]; do
+        state=$(proc_state "$pid")
+        case "$state" in
+            gone|Z|X) report_exit ;;
+        esac
+        tree=$(sway_tree || true)
+        if printf '%s' "$tree" | grep -Eq '"name"[[:space:]]*:[[:space:]]*"NOVA'; then
+            page=1
+            break
+        fi
+        i=$((i + 1))
+        sleep 1
+    done
+    if [ "$page" -ne 1 ]; then
+        echo "NOVA_CONSOLE_PAGE_MISSING"
+        exit 1
+    fi
+    # The title is parsed before styles, scripts and the first frame finish
+    # painting under software rendering, so let the page settle briefly.
+    sleep 5
     state=$(proc_state "$pid")
     case "$state" in
         gone|Z|X) report_exit ;;
@@ -102,6 +124,7 @@ if [ "$mapped" -eq 1 ]; then
         fi
     fi
     echo "NOVA_CONSOLE_WINDOW_MAPPED pid=$pid"
+    echo "NOVA_CONSOLE_PAGE_READY"
     echo "NOVA_CONSOLE_ALIVE pid=$pid"
     wait "$pid"
     status=$?

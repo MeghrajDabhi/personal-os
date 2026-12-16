@@ -203,6 +203,15 @@ The fix is threefold:
   `NOVA_CONSOLE_WINDOW_MAPPED` and `NOVA_CONSOLE_ALIVE` as boot markers, so
   the test fails if either the terminal or the browser never maps a window.
 
+A second false positive was still possible after that fix: Firefox maps a
+`New Tab` window before it requests the console URL, so a fixed sleep could
+capture a screenshot of an empty browser. `nova-open-console` now polls sway's
+tree until Firefox's window title starts with `NOVA` (the page's
+`<title>NOVA</title>`), lets the software renderer paint, and emits
+`NOVA_CONSOLE_PAGE_READY` before `NOVA_CONSOLE_ALIVE`. The workflow requires
+that marker too, so the screenshot can only be captured after the console
+document has loaded.
+
 ## VirtualBox needs EFI firmware, and VMSVGA needs vmwgfx
 
 The ISO deliberately has no BIOS/CSM path. A VirtualBox VM left on its default
@@ -219,15 +228,39 @@ Core ISO (`firmware=efi64`, VMSVGA, UART file). The guest reached
 `PERSONALOS_BOOT_OK mode=normal` after 25 seconds, and a VirtualBox screenshot
 showed the Personal OS banner and `personalos login:` on the virtual screen.
 
-The same UEFI/VMSVGA test with the pre-fix NOVA-OS.iso (`be096d8`) booted the
-kernel and printed `PERSONALOS_BOOT_OK mode=normal`, then
-`NOVA_DRM_MISSING` after 55 seconds. VBoxVGA is not a usable fallback here:
-VirtualBox's EFI firmware crashed before the guest started, so VMSVGA is the
-tested VirtualBox path.
+The pre-fix NOVA-OS.iso (`be096d8`) printed `PERSONALOS_BOOT_OK
+mode=normal`, then `NOVA_DRM_MISSING` after 55 seconds. VBoxVGA is not a usable
+fallback here: VirtualBox's EFI firmware crashed before the guest started, so
+VMSVGA is the tested VirtualBox path.
 
 VirtualBox's default VMSVGA adapter is driven by Linux's `vmwgfx`, not by
 `vboxvideo`. The image previously loaded only `bochs` and `vboxvideo`, so a
-VMSVGA guest booted the kernel but never got `/dev/dri/card0`; `nova-session`
-then printed `NOVA_DRM_MISSING` and exited. The shared kernel fragment now
-enables `CONFIG_DRM_VMWGFX=m`, and `modules-load.d/nova-graphics.conf` loads
-`vmwgfx` as well as `bochs` and `vboxvideo`.
+VMSVGA guest booted the kernel but never got `/dev/dri/card0`. The shared
+kernel fragment now enables `CONFIG_DRM_VMWGFX=m`, and
+`modules-load.d/nova-graphics.conf` loads `vmwgfx` as well as `bochs` and
+`vboxvideo`.
+
+Loading `vmwgfx` was necessary but not sufficient. On the `e6979a3` NOVA
+ISO in VirtualBox, `vmwgfx 2.21.0` initialized minor 0, `/dev/dri/card0`
+appeared and `NOVA_DRM_READY` was printed, but sway still failed:
+
+```
+libEGL warning: Not allowed to force software rendering when API explicitly selects a hardware device.
+vmwgfx: driver missing
+libEGL warning: egl: failed to create dri2 screen
+[wlr] Failed to initialize EGL
+[sway/server.c:255] Failed to create renderer
+NOVA_WAYLAND_MISSING
+```
+
+The image has Mesa 26.0.1 built with the `softpipe` and `virgl` Gallium
+drivers only; `/usr/lib/dri` contains `kms_swrast_dri.so`, `swrast_dri.so`
+and `virtio_gpu_dri.so`, but no `vmwgfx_dri.so` (Buildroot's SVGA driver is
+off). On QEMU's bochs device Mesa falls back to kms_swrast; on vmwgfx its
+loader insists on the missing vmwgfx driver. `nova-session` now exports
+`MESA_LOADER_DRIVER_OVERRIDE=kms_swrast` so both VMSVGA and bochs use the
+built software KMS driver. This was verified live over the VirtualBox serial
+console on the booted `e6979a3` ISO: with the override, sway reported
+`NOVA_WAYLAND_READY socket=wayland-1`, foot mapped, Firefox loaded
+`http://127.0.0.1:8787/` (`GET /`, `/style.css`, `/app.js`, `/api/status`
+all 200), and the screenshot showed the NOVA console UI beside the terminal.

@@ -17,6 +17,12 @@ export WLR_BACKENDS=drm
 export WLR_NO_HARDWARE_CURSORS=1
 export GALLIUM_DRIVER=softpipe
 export LIBGL_ALWAYS_SOFTWARE=1
+# Force Mesa's kms_swrast GBM driver. On QEMU's bochs device the loader already
+# falls back to it, but on VirtualBox's default VMSVGA device it resolves the
+# kernel driver name to vmwgfx_dri.so. Buildroot has no vmwgfx Gallium driver,
+# so without this override sway dies with "vmwgfx: driver missing" even though
+# /dev/dri/card0 exists and softpipe is built into libdril_dri.so.
+export MESA_LOADER_DRIVER_OVERRIDE=kms_swrast
 # libseat is built with both the systemd-logind and the builtin backend. This
 # session deliberately has no logind session (systemd is built without PAM), so
 # select the in-process backend explicitly instead of relying on fallback order.

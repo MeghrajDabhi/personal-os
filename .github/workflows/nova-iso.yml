@@ -186,6 +186,7 @@ jobs:
             --extra-marker NOVA_WAYLAND_READY \
             --extra-marker NOVA_TERMINAL_WINDOW \
             --extra-marker NOVA_CONSOLE_WINDOW_MAPPED \
+            --extra-marker NOVA_CONSOLE_PAGE_READY \
             --extra-marker "nova-ai: GET / -> 200" \
             --extra-marker NOVA_CONSOLE_ALIVE
 
