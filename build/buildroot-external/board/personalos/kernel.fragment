@@ -156,5 +156,9 @@ CONFIG_ZSTD_DECOMPRESS=y
 # needs user namespaces for its content sandbox.
 CONFIG_DRM_BOCHS=m
 CONFIG_DRM_VBOXVIDEO=m
+# VirtualBox's default adapter is VMSVGA, which is driven by vmwgfx, not
+# vboxvideo. Without this module a VMSVGA guest has no /dev/dri/card0 and the
+# graphical session exits with NOVA_DRM_MISSING even though the kernel booted.
+CONFIG_DRM_VMWGFX=m
 CONFIG_DRM_FBDEV_EMULATION=y
 CONFIG_USER_NS=y

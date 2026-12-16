@@ -202,3 +202,26 @@ The fix is threefold:
 - `.github/workflows/nova-iso.yml` requires `NOVA_TERMINAL_WINDOW`,
   `NOVA_CONSOLE_WINDOW_MAPPED` and `NOVA_CONSOLE_ALIVE` as boot markers, so
   the test fails if either the terminal or the browser never maps a window.
+
+## VirtualBox needs EFI firmware, and VMSVGA needs vmwgfx
+
+The ISO deliberately has no BIOS/CSM path. A VirtualBox VM left on its default
+BIOS firmware prints `FATAL: No bootable medium found!` even though the same
+ISO boots under QEMU/OVMF. The VM must use EFI:
+
+- Settings -> System -> Motherboard -> enable **Enable EFI (special OSes only)**
+- 4096 MB RAM, 2 CPUs, VT-x/AMD-V enabled
+- Display -> VMSVGA (the VirtualBox default), 128 MB video memory
+- attach the ISO to the optical drive and boot it first
+
+This was verified on the development machine with VirtualBox 7.2.24 and the
+Core ISO (`firmware=efi64`, VMSVGA, UART file). The guest reached
+`PERSONALOS_BOOT_OK mode=normal` after 25 seconds, and a VirtualBox screenshot
+showed the Personal OS banner and `personalos login:` on the virtual screen.
+
+VirtualBox's default VMSVGA adapter is driven by Linux's `vmwgfx`, not by
+`vboxvideo`. The image previously loaded only `bochs` and `vboxvideo`, so a
+VMSVGA guest booted the kernel but never got `/dev/dri/card0`; `nova-session`
+then printed `NOVA_DRM_MISSING` and exited. The shared kernel fragment now
+enables `CONFIG_DRM_VMWGFX=m`, and `modules-load.d/nova-graphics.conf` loads
+`vmwgfx` as well as `bochs` and `vboxvideo`.

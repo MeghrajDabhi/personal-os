@@ -84,8 +84,10 @@ done
 
 if [ "$mapped" -eq 1 ]; then
     # Let the compositor present the first frame and the page paint before the
-    # boot test captures its screendump.
-    sleep 5
+    # boot test captures its screendump. Firefox maps its window before it has
+    # requested the console URL, so a short sleep captures an empty New Tab;
+    # the serial log proves the request arrives several seconds later.
+    sleep 12
     state=$(proc_state "$pid")
     case "$state" in
         gone|Z|X) report_exit ;;
