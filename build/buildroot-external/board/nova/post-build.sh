@@ -34,6 +34,34 @@ FIREFOX="$ARTIFACTS/firefox"
 [ -x "$FIREFOX/firefox" ] || die "Firefox runtime is missing at $FIREFOX (run build/nova/fetch-firefox.sh before the Buildroot build)"
 mkdir -p "$TARGET_DIR/opt/firefox"
 cp -a "$FIREFOX/." "$TARGET_DIR/opt/firefox/"
+
+# NOVA boots straight into the terminal and the AI console. An official
+# Firefox build opens a fresh profile with a delayed "Welcome to Firefox"
+# Terms of Use modal on top of the page, which blocks the console until it is
+# dismissed. A defaults/pref file is read on every start, before the profile
+# exists, so it skips the Terms of Use modal, the pre-onboarding splash and the
+# welcome page, and turns off the default-browser, update and telemetry prompts
+# that a live image cannot use. Start the file with a comment so the parser
+# accepts it cleanly.
+mkdir -p "$TARGET_DIR/opt/firefox/defaults/pref"
+cat > "$TARGET_DIR/opt/firefox/defaults/pref/nova.js" <<'EOF'
+// NOVA: keep the first window on the console instead of Mozilla's first-run UI.
+pref("termsofuse.bypassNotification", true);
+pref("browser.preonboarding.enabled", false);
+pref("browser.aboutwelcome.enabled", false);
+pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+pref("datareporting.policy.dataSubmissionEnabled", false);
+pref("datareporting.healthreport.uploadEnabled", false);
+pref("toolkit.telemetry.enabled", false);
+pref("app.shield.optoutstudies.enabled", false);
+pref("browser.shell.checkDefaultBrowser", false);
+pref("browser.startup.homepage_override.mstone", "ignore");
+pref("app.update.enabled", false);
+pref("browser.compactmode.auto.threshold", "0");
+EOF
+chmod 0644 "$TARGET_DIR/opt/firefox/defaults/pref/nova.js"
+log "installed Firefox first-run preferences"
+
 cat > "$TARGET_DIR/usr/bin/firefox" <<'EOF'
 #!/bin/sh
 export MOZ_ENABLE_WAYLAND=1

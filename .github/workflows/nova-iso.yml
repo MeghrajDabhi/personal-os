@@ -149,6 +149,15 @@ jobs:
           # `bash -e` alone would take tee's status and hide a failed build.
           set -o pipefail
 
+      - name: Assert Firefox first-run preferences are in the image
+        run: |
+          set -euo pipefail
+          prefs=build/output-nova/target/opt/firefox/defaults/pref/nova.js
+          test -f "$prefs"
+          grep -q 'termsofuse.bypassNotification", true' "$prefs"
+          grep -q 'browser.preonboarding.enabled", false' "$prefs"
+          grep -q 'browser.aboutwelcome.enabled", false' "$prefs"
+
       - name: Collect the ISO
         run: |
           set -euo pipefail

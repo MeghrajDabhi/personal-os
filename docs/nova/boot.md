@@ -265,8 +265,56 @@ loader insists on the missing vmwgfx driver.
 verified live over the VirtualBox serial console on the booted `e6979a3` ISO:
 with the override, sway reported `NOVA_WAYLAND_READY socket=wayland-1`, foot
 mapped, Firefox loaded `http://127.0.0.1:8787/` (`GET /`, `/style.css`,
-`/app.js`, `/api/status` all 200), and the screenshot showed the NOVA console
-UI beside the terminal.
+`/app.js`, `/api/status` all 200), and the screenshot taken right after showed
+the NOVA console UI beside the terminal. That screenshot was taken too early to
+catch Firefox's delayed Terms of Use modal, described below.
+
+A full VirtualBox UEFI/VMSVGA boot of the `404e890` NOVA ISO reached the
+desktop and printed `NOVA_WAYLAND_READY`, `NOVA_TERMINAL_WINDOW`,
+`NOVA_CONSOLE_WINDOW_MAPPED`, `NOVA_CONSOLE_PAGE_READY` and
+`NOVA_CONSOLE_ALIVE`; its screenshot at 120 seconds showed the NOVA console
+behind a large `Welcome to Firefox` modal ("By continuing, you agree to the
+Firefox Terms of Use..."). The modal appeared roughly 80 seconds after Firefox
+started, so a probe that only observed the first 20 seconds saw the console
+clean. On VMSVGA, sway also logs bursts of `connector Virtual-1: Atomic commit
+failed: Device or resource busy` / `Page-flip failed on output Virtual-1`
+while the screen keeps updating; they are noisy but did not prevent the UI from
+painting or responding.
+
+### Firefox's first-run Terms of Use modal covers the console
+
+The image fetches Mozilla's official Firefox tarball at build time (162.0.1
+for the `404e890` run), whose defaults in `browser/omni.ja`
+(`browser/app/profile/firefox.js`) are:
+
+```js
+pref("termsofuse.bypassNotification", false);
+pref("browser.preonboarding.enabled", true);
+pref("browser.aboutwelcome.enabled", true);
+```
+
+A fresh profile therefore shows the Terms of Use modal on top of the NOVA
+console some 70–85 seconds after launch, blocking the user until they click
+Continue. `post-build.sh` now writes
+`/opt/firefox/defaults/pref/nova.js` next to Mozilla's `channel-prefs.js`; this
+file is loaded before any profile exists. It sets
+`termsofuse.bypassNotification=true`, `browser.preonboarding.enabled=false` and
+`browser.aboutwelcome.enabled=false`, and disables the data-policy banner,
+telemetry upload, default-browser check, update prompts and compact-mode switch
+(`datareporting.policy.*`, `toolkit.telemetry.enabled`,
+`app.shield.optoutstudies.enabled`, `browser.shell.checkDefaultBrowser`,
+`browser.startup.homepage_override.mstone`, `app.update.enabled`,
+`browser.compactmode.auto.threshold`). `.github/workflows/nova-iso.yml` asserts
+the file is in the Buildroot target directory before collecting the ISO.
+
+This was verified live on the booted `404e890` ISO in VirtualBox: the pref file
+was written, the profile directory was removed
+(`/root/.config/mozilla/firefox/<id>.default-release`, not `~/.mozilla`), and
+`nova-session.service` was restarted. Screenshots at 30, 60 and 90 seconds
+after the new desktop came up showed only the terminal and the NOVA console
+with a single `NOVA` tab — past the time when the unmodified fresh profile had
+shown the Terms of Use modal. Firefox still needs ~60 seconds under
+`kms_swrast` before its first frame is fully painted in VirtualBox.
 
 The override must stay conditional. Run `49815890139` exported it
 unconditionally and failed the QEMU boot test with `DRI2: failed to get
