@@ -88,9 +88,12 @@ if [ "$mapped" -eq 1 ]; then
     # proves the console is up once the document's <title>NOVA</title> appears
     # in the compositor's window title. Waiting for the title, instead of a
     # fixed sleep, is what stops the CI screenshot from capturing New Tab.
+    # Under QEMU's unaccelerated bochs graphics Firefox can take about eight
+    # minutes to parse the page and fetch its stylesheet, so allow longer than
+    # the two minutes needed on VirtualBox's VMSVGA before reporting failure.
     page=0
     i=0
-    while [ "$i" -lt 120 ]; do
+    while [ "$i" -lt 600 ]; do
         state=$(proc_state "$pid")
         case "$state" in
             gone|Z|X) report_exit ;;

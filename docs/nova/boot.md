@@ -323,3 +323,32 @@ software fallback is what works. The same run produced a valid ISO artifact,
 so the failure was isolated to the boot test's QEMU graphics path. The final
 image logs `NOVA_DRM_DRIVER driver=<name>` so the selected path is visible in
 the serial evidence.
+
+### Final VirtualBox verification of the shipped ISO
+
+The `ed182d0` NOVA ISO from Actions run `50012351329` is the artifact under
+`NOVA-ISO/NOVA-OS.iso` (261,924,864 bytes, SHA-256
+`28edff992db29a59de7cd4e68d9c573bfce256dd9df837020e1b4351461e10a4`). It was
+booted in VirtualBox 7.2.24 with EFI (`efi64`), 4096 MB RAM, 2 CPUs, 128 MB
+video memory, VMSVGA graphics and the ISO on a SATA DVD drive. The serial log
+showed `NOVA_DRM_DRIVER driver=vmwgfx`, `NOVA_WAYLAND_READY`,
+`NOVA_TERMINAL_WINDOW`, `GET /`, `/app.js`, `/style.css` and `/api/status` all
+200, then `NOVA_CONSOLE_WINDOW_MAPPED`, `NOVA_CONSOLE_PAGE_READY` and
+`NOVA_CONSOLE_ALIVE` at 57 seconds, with no atomic-commit errors in that run.
+Screenshots at 60, 120, 210 and 300 seconds showed the foot terminal beside the
+NOVA console (single `NOVA` tab, "no provider configured") and no Firefox
+first-run modal.
+
+**Use EFI firmware in VirtualBox.** The ISO is UEFI-only (GRUB2 EFI plus an
+appended FAT ESP); a VirtualBox VM left on its default BIOS firmware will not
+boot it. Set System → Enable EFI (or create the VM with `--firmware efi64`)
+before starting.
+
+The same run's QEMU boot test (`--accel tcg --vga std`) failed on the console
+page-title marker: the guest booted and served `GET /` at 69 seconds, but under
+bochs software rendering Firefox did not request `/style.css` and `/app.js`
+until about 497 seconds, longer than the 120-second title wait in
+`nova-open-console` at that commit. `nova-open-console` now waits up to 600
+seconds for the `NOVA` window title so the QEMU test can observe the page
+instead of reporting a false `NOVA_CONSOLE_PAGE_MISSING`; the VirtualBox
+artifact above was built before that wait-only change and does not include it.
