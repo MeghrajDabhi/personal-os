@@ -55,6 +55,7 @@ jobs:
             build/buildroot-external/board/nova/post-build.sh \
             build/buildroot-external/board/nova/overlay/usr/bin/nova-session \
             build/buildroot-external/board/nova/overlay/usr/bin/nova-open-console \
+            build/buildroot-external/board/nova/overlay/usr/bin/nova-wifi \
             build/iso/make-iso.sh \
             build/nova/fetch-firefox.sh \
             build/buildroot-external/board/personalos/rootfs-overlay/usr/bin/personalos-boot-marker
@@ -158,6 +159,38 @@ jobs:
           grep -q 'browser.preonboarding.enabled", false' "$prefs"
           grep -q 'browser.aboutwelcome.enabled", false' "$prefs"
 
+      - name: Assert networking and Wi-Fi support are in the image
+        run: |
+          set -euo pipefail
+          root=build/output-nova/target
+          test -x "$root/usr/bin/nova-wifi"
+          # Buildroot merges /usr/sbin into /usr/bin with symlinks at
+          # target-finalize; accept either location for tool checks.
+          for tool in iw ip; do
+            test -x "$root/usr/bin/$tool" || test -x "$root/usr/sbin/$tool"
+          done
+          for tool in wpa_supplicant wpa_cli wpa_passphrase; do
+            test -x "$root/usr/sbin/$tool" || test -x "$root/usr/bin/$tool"
+          done
+          test -f "$root/etc/systemd/network/30-wireless.network"
+          grep -q '^CONFIG_RFKILL=y' build/output-nova/build/busybox-*/.config
+
+          fw="$root/usr/lib/firmware"
+          if [ ! -d "$fw" ]; then fw="$root/lib/firmware"; fi
+          test -f "$fw/regulatory.db"
+          ls "$fw"/intel/iwlwifi/iwlwifi-ty-a0-gf-a0*.ucode >/dev/null
+          ls "$fw"/intel/iwlwifi/iwlwifi-cc-a0-*.ucode >/dev/null
+          ls "$fw"/intel/iwlwifi/iwlwifi-Qu-*.ucode >/dev/null
+          test -f "$fw/rtw88/rtw8822b_fw.bin"
+          test -f "$fw/rtw89/rtw8852c_fw.bin"
+          test -f "$fw/mediatek/WIFI_RAM_CODE_MT7961_1.bin"
+          test -f "$fw/mediatek/WIFI_RAM_CODE_MT7922_1.bin"
+          test -f "$fw/mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin"
+          test -d "$fw/ath10k/QCA6174"
+          test -d "$fw/ath10k/QCA9377"
+          ls "$fw"/ath9k_htc/htc_9271-*.fw >/dev/null
+          ls "$fw"/brcm/brcmfmac43*.bin >/dev/null
+
       - name: Collect the ISO
         run: |
           set -euo pipefail
@@ -193,6 +226,8 @@ jobs:
             --extra-marker "nova-ai listening" \
             --extra-marker NOVA_DRM_READY \
             --extra-marker NOVA_WAYLAND_READY \
+            --extra-marker NOVA_INPUT_READY \
+            --extra-marker NOVA_NETWORK_READY \
             --extra-marker NOVA_TERMINAL_WINDOW \
             --extra-marker NOVA_CONSOLE_WINDOW_MAPPED \
             --extra-marker NOVA_CONSOLE_PAGE_READY \

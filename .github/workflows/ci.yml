@@ -113,6 +113,7 @@ jobs:
           bash -n build/buildroot-external/board/nova/post-build.sh
           bash -n build/buildroot-external/board/nova/overlay/usr/bin/nova-session
           bash -n build/buildroot-external/board/nova/overlay/usr/bin/nova-open-console
+          bash -n build/buildroot-external/board/nova/overlay/usr/bin/nova-wifi
 
       - name: Scripts that make executes directly must be executable in git
         run: |
@@ -126,7 +127,8 @@ jobs:
             build/nova/fetch-firefox.sh \
             build/buildroot-external/board/nova/post-build.sh \
             build/buildroot-external/board/nova/overlay/usr/bin/nova-session \
-            build/buildroot-external/board/nova/overlay/usr/bin/nova-open-console
+            build/buildroot-external/board/nova/overlay/usr/bin/nova-open-console \
+            build/buildroot-external/board/nova/overlay/usr/bin/nova-wifi
           do
             mode=$(git ls-files -s "$f" | cut -d' ' -f1)
             if [ "$mode" != "100755" ]; then

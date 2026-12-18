@@ -82,15 +82,72 @@ CONFIG_DRM_NOUVEAU=m
 CONFIG_DRM_VIRTIO_GPU=m
 
 # --- Networking ---
+# Built-in NIC drivers: the image must have a network interface as soon as
+# systemd-networkd starts. VirtualBox's Am79C973 (PCnet-FAST III) adapter is
+# driven by pcnet32; without it a VirtualBox guest with that NIC has only lo
+# and no eth0 at all. The QEMU boot test's default NIC is e1000/e1000e.
 CONFIG_E1000=y
 CONFIG_E1000E=y
 CONFIG_R8169=y
+CONFIG_PCNET32=y
+CONFIG_VMXNET3=m
 CONFIG_CFG80211=m
 CONFIG_MAC80211=m
+
+# Wi-Fi device drivers. The family cores alone (IWLWIFI, RTW88, RTW89) create
+# no device driver: each chipset needs its own PCI/USB driver selected below.
+# Everything is a module, so machines without a card load nothing; udev loads
+# the matching module from /lib/modules when the card appears.
+# Intel iwlwifi: MVM covers AX2xx/AX211 (Wi-Fi 6/6E), MLD covers Wi-Fi 7.
 CONFIG_IWLWIFI=m
 CONFIG_IWLMVM=m
+CONFIG_IWLMLD=m
+# Realtek rtw88 (802.11ac) and rtw89 (Wi-Fi 6/6E/7), PCIe and USB.
 CONFIG_RTW88=m
+CONFIG_RTW88_8822BE=m
+CONFIG_RTW88_8822BU=m
+CONFIG_RTW88_8822CE=m
+CONFIG_RTW88_8822CU=m
+CONFIG_RTW88_8723DE=m
+CONFIG_RTW88_8723DU=m
+CONFIG_RTW88_8821CE=m
+CONFIG_RTW88_8821CU=m
+CONFIG_RTW88_8821AU=m
+CONFIG_RTW88_8812AU=m
+CONFIG_RTW88_8814AE=m
+CONFIG_RTW88_8814AU=m
 CONFIG_RTW89=m
+CONFIG_RTW89_8851BE=m
+CONFIG_RTW89_8851BU=m
+CONFIG_RTW89_8852AE=m
+CONFIG_RTW89_8852AU=m
+CONFIG_RTW89_8852BE=m
+CONFIG_RTW89_8852BU=m
+CONFIG_RTW89_8852BTE=m
+CONFIG_RTW89_8852CE=m
+CONFIG_RTW89_8852CU=m
+CONFIG_RTW89_8922AE=m
+# MediaTek mt76: MT7921/MT7922 (Wi-Fi 6/6E), MT7925 (Wi-Fi 7), plus
+# MT76x2/MT76x0 and MT7601U for older PCIe/USB adapters.
+CONFIG_MT7921E=m
+CONFIG_MT7921U=m
+CONFIG_MT7925E=m
+CONFIG_MT7925U=m
+CONFIG_MT76x2E=m
+CONFIG_MT76x2U=m
+CONFIG_MT76x0E=m
+CONFIG_MT76x0U=m
+CONFIG_MT7601U=m
+# Qualcomm Atheros: ath9k (PCI and USB HTC) and ath10k PCIe.
+CONFIG_ATH9K=m
+CONFIG_ATH9K_PCI=y
+CONFIG_ATH9K_HTC=m
+CONFIG_ATH10K=m
+CONFIG_ATH10K_PCI=m
+# Broadcom brcmfmac. The bus glue options are bools compiled into the module.
+CONFIG_BRCMFMAC=m
+CONFIG_BRCMFMAC_PCIE=y
+CONFIG_BRCMFMAC_USB=y
 CONFIG_BT=m
 CONFIG_BT_HCIBTUSB=m
 

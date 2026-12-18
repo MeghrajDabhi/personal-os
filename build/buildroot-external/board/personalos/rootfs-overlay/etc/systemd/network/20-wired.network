@@ -1,6 +1,6 @@
-# Wired networking: DHCP on any Ethernet interface. Wi-Fi requires a network
-# and credentials; use `iwctl` or `wpa_cli` (the core image has no graphical
-# network applet yet) and then `networkctl reconfigure`.
+# Wired networking: DHCP on any Ethernet interface. Wi-Fi uses
+# 30-wireless.network; join a network with `nova-wifi` in the NOVA image (the
+# Core image ships the drivers and wpa_supplicant but no helper).
 [Match]
 Type=ether
 

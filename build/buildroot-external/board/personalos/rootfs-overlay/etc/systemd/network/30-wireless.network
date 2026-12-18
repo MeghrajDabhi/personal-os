@@ -1,0 +1,9 @@
+# Wi-Fi: DHCP on any wireless interface. The link itself is brought up by
+# wpa_supplicant (nova-wifi in the NOVA image) and systemd-networkd then
+# configures the interface with DHCP automatically.
+[Match]
+Type=wlan
+
+[Network]
+DHCP=yes
+IPv6AcceptRA=yes

@@ -1,0 +1,6 @@
+# BusyBox applet fragment for NOVA (applied on top of Buildroot's
+# package/busybox/busybox.config).
+#
+# rfkill is needed by nova-wifi to clear a soft Wi-Fi block before asking
+# wpa_supplicant to use the radio; the stock configuration does not build it.
+CONFIG_RFKILL=y

@@ -1,0 +1,432 @@
+#!/bin/sh
+# nova-wifi - join a Wi-Fi network from the NOVA terminal.
+#
+# The image ships wpa_supplicant (nl80211 + WPA3), wpa_cli, iw, BusyBox rfkill
+# and systemd-networkd. This helper owns a private wpa_supplicant instance with
+# its config, control socket and pid file under /run/nova-wifi (mode 0700); the
+# stock wpa_supplicant.service runs against /etc/wpa_supplicant.conf, so it is
+# stopped before the helper starts its own instance. 30-wireless.network makes
+# systemd-networkd run DHCP on the wireless interface once it is associated.
+#
+# Usage: nova-wifi [list | status | connect SSID [PASSWORD] | disconnect]
+set -eu
+
+STATE_DIR="${NOVA_WIFI_STATE_DIR:-/run/nova-wifi}"
+CTRL_DIR="$STATE_DIR/ctrl"
+CONF="$STATE_DIR/wpa_supplicant.conf"
+PID_FILE="$STATE_DIR/wpa_supplicant.pid"
+LOG_FILE="$STATE_DIR/wpa_supplicant.log"
+IFACE="${NOVA_WIFI_IFACE:-}"
+
+WPA_SUPPLICANT=""
+WPA_CLI=""
+IW=""
+
+say() { printf '%s\n' "$*"; }
+err() { printf 'nova-wifi: %s\n' "$*" >&2; }
+
+usage() {
+    cat <<'EOF'
+Usage: nova-wifi <command> [arguments]
+
+  list                       Scan and list nearby Wi-Fi networks.
+  status                     Show the interface, radio, link, Wi-Fi and IPv4 state.
+  connect SSID [PASSWORD]    Join a WPA/WPA2/WPA3-Personal or open network.
+                             If PASSWORD is omitted and stdin is a terminal you
+                             are prompted without echo; press Enter for an open
+                             network. Quote names with spaces: "Cafe Wi-Fi".
+  disconnect                 Disconnect and stop the helper's wpa_supplicant.
+  help                       Show this help.
+
+Set NOVA_WIFI_IFACE=wlan1 to pick an interface when the machine has several.
+
+VirtualBox does not emulate a Wi-Fi adapter. Inside VirtualBox use the VM's
+wired NIC (NAT or bridged) for internet; real Wi-Fi hardware uses this helper.
+EOF
+}
+
+resolve_tools() {
+    for tool in wpa_supplicant wpa_cli iw; do
+        path=$(command -v "$tool" 2>/dev/null || true)
+        if [ -z "$path" ]; then
+            for dir in /usr/sbin /usr/bin /sbin /bin; do
+                if [ -x "$dir/$tool" ]; then
+                    path="$dir/$tool"
+                    break
+                fi
+            done
+        fi
+        if [ -z "$path" ]; then
+            err "required tool '$tool' is missing from this image"
+            exit 1
+        fi
+        case "$tool" in
+            wpa_supplicant) WPA_SUPPLICANT="$path" ;;
+            wpa_cli) WPA_CLI="$path" ;;
+            iw) IW="$path" ;;
+        esac
+    done
+}
+
+find_iface() {
+    if [ -n "$IFACE" ]; then
+        return 0
+    fi
+    IFACE=$("$IW" dev 2>/dev/null | awk '$1 == "Interface" { print $2; exit }' || true)
+    if [ -z "$IFACE" ]; then
+        err "no Wi-Fi interface found"
+        err "  - VirtualBox does not emulate Wi-Fi: give the VM a wired NIC (NAT or bridged)."
+        err "  - On real hardware check: lspci -nnk | grep -iA3 net ; dmesg | grep -iE 'firmware|iwlwifi|rtw|mt76|ath|brcm'"
+        exit 1
+    fi
+}
+
+unblock_radio() {
+    if command -v rfkill >/dev/null 2>&1; then
+        rfkill unblock wifi >/dev/null 2>&1 || true
+    fi
+    # Fallback for the rare image without the rfkill applet: clear soft blocks
+    # directly through sysfs (only Wi-Fi radios; other radios are left alone).
+    for rfk in /sys/class/rfkill/rfkill*; do
+        [ -e "$rfk/type" ] || continue
+        [ "$(cat "$rfk/type" 2>/dev/null || true)" = "wlan" ] || continue
+        if [ -r "$rfk/soft" ] && [ "$(cat "$rfk/soft" 2>/dev/null || true)" = "1" ]; then
+            printf '0' > "$rfk/soft" 2>/dev/null || true
+        fi
+    done
+}
+
+supplicant_alive() {
+    [ -s "$PID_FILE" ] || return 1
+    pid=$(cat "$PID_FILE" 2>/dev/null || true)
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null
+}
+
+# write_config [NETWORK_BLOCK] writes the private supplicant configuration.
+# The directory is 0700 and the file 0600 because it can hold the passphrase.
+write_config() {
+    mkdir -p "$STATE_DIR" "$CTRL_DIR"
+    chmod 0700 "$STATE_DIR" "$CTRL_DIR"
+    umask 077
+    {
+        printf 'ctrl_interface=%s\n' "$CTRL_DIR"
+        printf 'update_config=0\n'
+        printf 'ap_scan=1\n'
+        if [ -n "${1:-}" ]; then
+            printf '%s\n' "$1"
+        fi
+    } > "$CONF"
+    chmod 0600 "$CONF"
+}
+
+stop_supplicant() {
+    if [ -S "$CTRL_DIR/$IFACE" ]; then
+        "$WPA_CLI" -p "$CTRL_DIR" -i "$IFACE" terminate >/dev/null 2>&1 || true
+    fi
+    if supplicant_alive; then
+        pid=$(cat "$PID_FILE" 2>/dev/null || true)
+        i=0
+        while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 5 ]; do
+            i=$((i + 1))
+            sleep 1
+        done
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null || true
+        fi
+    fi
+    rm -f "$PID_FILE" "$CTRL_DIR/$IFACE"
+}
+
+start_supplicant() {
+    if supplicant_alive; then
+        return 0
+    fi
+    # The stock unit uses /etc/wpa_supplicant.conf with an open wildcard
+    # network; it would compete for the same interface.
+    systemctl stop wpa_supplicant.service >/dev/null 2>&1 || true
+    mkdir -p "$STATE_DIR" "$CTRL_DIR"
+    chmod 0700 "$STATE_DIR" "$CTRL_DIR"
+    rm -f "$CTRL_DIR/$IFACE" "$LOG_FILE" "$PID_FILE"
+    if ! "$WPA_SUPPLICANT" -B -i "$IFACE" -c "$CONF" -D nl80211 \
+            -P "$PID_FILE" -f "$LOG_FILE" >/dev/null 2>&1; then
+        err "wpa_supplicant failed to start on $IFACE"
+        if [ -f "$LOG_FILE" ]; then
+            tail -n 5 "$LOG_FILE" >&2 || true
+        fi
+        exit 1
+    fi
+    # -B returns once the daemon is forked; wait for its per-interface control
+    # socket before sending wpa_cli commands.
+    i=0
+    while [ ! -S "$CTRL_DIR/$IFACE" ] && [ "$i" -lt 30 ]; do
+        i=$((i + 1))
+        sleep 1
+        if [ -s "$PID_FILE" ] && ! supplicant_alive; then
+            break
+        fi
+    done
+    if [ ! -S "$CTRL_DIR/$IFACE" ]; then
+        err "wpa_supplicant did not create its control socket on $IFACE"
+        if [ -f "$LOG_FILE" ]; then
+            tail -n 10 "$LOG_FILE" >&2 || true
+        fi
+        exit 1
+    fi
+}
+
+ipv4_of() {
+    ip -4 -o addr show dev "$1" 2>/dev/null |
+        awk '{ for (k = 1; k <= NF; k++) if ($k == "inet") { print $(k + 1); exit } }'
+}
+
+cmd_list() {
+    resolve_tools
+    find_iface
+    unblock_radio
+    ip link set dev "$IFACE" up >/dev/null 2>&1 || true
+    say "Scanning on $IFACE ..."
+    scan_out=$("$IW" dev "$IFACE" scan 2>/dev/null || true)
+    if [ -z "$scan_out" ]; then
+        scan_out=$("$IW" dev "$IFACE" scan dump 2>/dev/null || true)
+    fi
+    if [ -z "$scan_out" ]; then
+        err "scan returned no results on $IFACE (radio blocked, interface down, or driver error)"
+        err "check: rfkill list ; ip link show $IFACE ; dmesg | tail -n 30"
+        exit 1
+    fi
+    printf '%s\n' "$scan_out" | awk '
+    function flush() {
+        if (ssid == "") return
+        if (!(ssid in best_sig)) {
+            order[++count] = ssid
+            best_sig[ssid] = sig
+            best_sec[ssid] = sec
+        } else if (sig + 0 > best_sig[ssid] + 0) {
+            best_sig[ssid] = sig
+            best_sec[ssid] = sec
+        }
+    }
+    /^BSS / { flush(); ssid = ""; sig = -999; sec = ""; next }
+    {
+        line = $0
+        sub(/^[ \t]+/, "", line)
+        if (line ~ /^SSID: /) { ssid = substr(line, 7); next }
+        if (line ~ /^signal: /) { sig = substr(line, 9); sub(/ .*/, "", sig); next }
+        if (line ~ /^RSN:/) { sec = "WPA2/3"; next }
+        if (line ~ /^WPA:/) { if (sec == "") sec = "WPA"; next }
+        if (line ~ /^capability: / && line ~ /Privacy/) { if (sec == "") sec = "WEP"; next }
+    }
+    END {
+        flush()
+        for (i = 2; i <= count; i++) {
+            key = order[i]; j = i - 1
+            while (j >= 1 && best_sig[order[j]] + 0 < best_sig[key] + 0) {
+                order[j + 1] = order[j]; j--
+            }
+            order[j + 1] = key
+        }
+        printf "%-32s %9s  %s\n", "SSID", "SIGNAL", "SECURITY"
+        for (i = 1; i <= count; i++) {
+            s = order[i]
+            secname = best_sec[s]
+            if (secname == "") secname = "Open"
+            printf "%-32s %6s dBm  %s\n", s, best_sig[s], secname
+        }
+        if (count == 0) print "(no networks found)"
+    }'
+}
+
+cmd_connect() {
+    if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+        err "usage: nova-wifi connect SSID [PASSWORD]"
+        exit 2
+    fi
+    ssid="$1"
+    password="${2:-}"
+    if [ -z "$ssid" ]; then
+        err "SSID must not be empty"
+        exit 2
+    fi
+
+    # Pass the SSID as hex: wpa_supplicant then accepts every byte (quotes,
+    # backslashes, UTF-8) without config-file escaping surprises.
+    hex_ssid=$(printf '%s' "$ssid" | od -A n -t x1 -v | tr -d ' \n')
+    if [ -z "$hex_ssid" ]; then
+        err "could not encode the SSID"
+        exit 1
+    fi
+
+    if [ "$#" -lt 2 ]; then
+        if [ -t 0 ]; then
+            printf 'Passphrase for "%s" (empty for an open network): ' "$ssid"
+            saved_tty=$(stty -g 2>/dev/null || true)
+            trap 'if [ -n "${saved_tty:-}" ]; then stty "$saved_tty" 2>/dev/null || true; fi; exit 130' INT TERM
+            if [ -n "$saved_tty" ]; then stty -echo 2>/dev/null || true; fi
+            IFS= read -r password || password=""
+            if [ -n "$saved_tty" ]; then stty "$saved_tty" 2>/dev/null || true; fi
+            trap - INT TERM
+            printf '\n'
+        else
+            err "no passphrase given and stdin is not a terminal"
+            err "use: nova-wifi connect SSID PASSWORD (quote values containing spaces)"
+            exit 2
+        fi
+    fi
+
+    network_block=""
+    if [ -z "$password" ]; then
+        network_block=$(printf 'network={\n\tssid=%s\n\tkey_mgmt=NONE\n}' "$hex_ssid")
+    else
+        plen=${#password}
+        is_hex=0
+        if [ "$plen" -eq 64 ]; then
+            case "$password" in
+                *[!0-9A-Fa-f]*) ;;
+                *) is_hex=1 ;;
+            esac
+        fi
+        if [ "$is_hex" -eq 1 ]; then
+            psk_line="psk=$password"
+        elif [ "$plen" -ge 8 ] && [ "$plen" -le 63 ]; then
+            escaped=$(printf '%s' "$password" | sed 's/[\\"]/\\&/g')
+            psk_line=$(printf 'psk="%s"' "$escaped")
+        else
+            err "a WPA passphrase must be 8-63 characters (or 64 hex digits); got $plen characters"
+            exit 2
+        fi
+        # SAE (WPA3-Personal) plus WPA-PSK covers WPA2-only, WPA3-only and
+        # WPA2/WPA3 transition access points with the same network block.
+        network_block=$(printf 'network={\n\tssid=%s\n\t%s\n\tkey_mgmt=WPA-PSK SAE\n}' "$hex_ssid" "$psk_line")
+    fi
+
+    resolve_tools
+    find_iface
+    unblock_radio
+    ip link set dev "$IFACE" up >/dev/null 2>&1 || true
+    write_config "$network_block"
+    stop_supplicant
+    start_supplicant
+
+    say "Connecting to \"$ssid\" on $IFACE ..."
+    state=""
+    i=0
+    while [ "$i" -lt 30 ]; do
+        state=$("$WPA_CLI" -p "$CTRL_DIR" -i "$IFACE" status 2>/dev/null |
+            sed -n 's/^wpa_state=//p' | head -n 1 || true)
+        if [ "$state" = "COMPLETED" ]; then
+            break
+        fi
+        i=$((i + 1))
+        sleep 1
+        if ! supplicant_alive; then
+            err "wpa_supplicant exited while connecting"
+            if [ -f "$LOG_FILE" ]; then
+                tail -n 10 "$LOG_FILE" >&2 || true
+            fi
+            exit 1
+        fi
+    done
+    if [ "$state" != "COMPLETED" ]; then
+        err "could not join \"$ssid\" on $IFACE (wpa_state=${state:-unknown})"
+        err "check the passphrase and that the network is in range: nova-wifi list"
+        "$WPA_CLI" -p "$CTRL_DIR" -i "$IFACE" disconnect >/dev/null 2>&1 || true
+        exit 1
+    fi
+
+    # 30-wireless.network matches Type=wlan with DHCP=yes; nudge networkd in
+    # case it evaluated the interface before carrier came up.
+    if command -v networkctl >/dev/null 2>&1; then
+        networkctl reconfigure "$IFACE" >/dev/null 2>&1 || true
+    fi
+    addr=$(ipv4_of "$IFACE" || true)
+    i=0
+    while [ -z "$addr" ] && [ "$i" -lt 30 ]; do
+        i=$((i + 1))
+        sleep 1
+        addr=$(ipv4_of "$IFACE" || true)
+    done
+    if [ -n "$addr" ]; then
+        say "Connected to \"$ssid\" on $IFACE ($addr)"
+    else
+        say "Connected to \"$ssid\" on $IFACE, but no IPv4 address arrived yet"
+        say "check: networkctl status $IFACE ; journalctl -u systemd-networkd -n 30"
+    fi
+}
+
+cmd_status() {
+    resolve_tools
+    if [ -z "$IFACE" ]; then
+        IFACE=$("$IW" dev 2>/dev/null | awk '$1 == "Interface" { print $2; exit }' || true)
+    fi
+    if [ -z "$IFACE" ]; then
+        say "Wi-Fi: no interface found"
+        say "VirtualBox does not emulate Wi-Fi; attach the VM NIC to NAT or bridged for wired networking."
+        return 1
+    fi
+    say "Interface: $IFACE"
+    if command -v rfkill >/dev/null 2>&1; then
+        block=$(rfkill list wifi 2>/dev/null | head -n 8 || true)
+        if [ -n "$block" ]; then
+            say "Radio:"
+            printf '%s\n' "$block" | sed 's/^/  /'
+        fi
+    fi
+    link=$("$IW" dev "$IFACE" link 2>/dev/null || true)
+    say "Wi-Fi link:"
+    if printf '%s\n' "$link" | grep -q '^Connected to'; then
+        printf '%s\n' "$link" | sed 's/^/  /'
+    else
+        say "  not connected"
+    fi
+    if supplicant_alive; then
+        say "wpa_supplicant:"
+        "$WPA_CLI" -p "$CTRL_DIR" -i "$IFACE" status 2>/dev/null |
+            grep -E '^(wpa_state|ssid|ip_address|key_mgmt)=' | sed 's/^/  /' || true
+    fi
+    addrs=$(ip -4 -o addr show dev "$IFACE" 2>/dev/null |
+        awk '{ for (k = 1; k <= NF; k++) if ($k == "inet") { print "  " $(k + 1) } }' || true)
+    if [ -n "$addrs" ]; then
+        say "IPv4:"
+        printf '%s\n' "$addrs"
+    else
+        say "IPv4: none"
+    fi
+    if command -v networkctl >/dev/null 2>&1; then
+        say "networkd:"
+        networkctl status "$IFACE" 2>/dev/null |
+            grep -E '^[[:space:]]*(State|Address|Gateway|Network File):' |
+            sed 's/^[[:space:]]*/  /' || true
+    fi
+}
+
+cmd_disconnect() {
+    resolve_tools
+    find_iface
+    stop_supplicant
+    if command -v networkctl >/dev/null 2>&1; then
+        networkctl reconfigure "$IFACE" >/dev/null 2>&1 || true
+    fi
+    say "Disconnected $IFACE"
+}
+
+main() {
+    cmd="${1:-help}"
+    if [ "$#" -gt 0 ]; then
+        shift
+    fi
+    case "$cmd" in
+        list|scan) cmd_list "$@" ;;
+        status) cmd_status "$@" ;;
+        connect) cmd_connect "$@" ;;
+        disconnect|off) cmd_disconnect "$@" ;;
+        help|-h|--help) usage ;;
+        *)
+            err "unknown command: $cmd"
+            usage >&2
+            exit 2
+            ;;
+    esac
+}
+
+main "$@"

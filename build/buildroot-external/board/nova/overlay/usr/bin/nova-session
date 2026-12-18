@@ -13,7 +13,11 @@ export XDG_RUNTIME_DIR=/run/nova
 # is told that this is expected.
 export WLR_RENDERER=gles2
 export WLR_RENDERER_ALLOW_SOFTWARE=1
-export WLR_BACKENDS=drm
+# wlroots builds only the backends named here. With `drm` alone sway never
+# creates the libinput backend, so `swaymsg -t get_inputs` and `get_seats`
+# report no keyboard or mouse even though the kernel has /dev/input/event*
+# nodes and udev populated /dev/input/by-id. Keep libinput listed explicitly.
+export WLR_BACKENDS=drm,libinput
 export WLR_NO_HARDWARE_CURSORS=1
 export GALLIUM_DRIVER=softpipe
 export LIBGL_ALWAYS_SOFTWARE=1
@@ -104,6 +108,71 @@ if [ -n "$socket" ]; then
     echo "NOVA_WAYLAND_READY socket=$(basename "$socket")"
 else
     echo "NOVA_WAYLAND_MISSING"
+fi
+
+# Prove sway's seat really owns the keyboard and pointer. The live fix for
+# WLR_BACKENDS=drm showed the compositor can start with a working DRM backend
+# while its libinput seat is empty, which makes the desktop look frozen. Poll
+# the IPC socket briefly and report an explicit marker for the boot test.
+input_ready=""
+i=0
+while [ "$i" -lt 30 ] && [ -n "$socket" ]; do
+    ipc_socket=""
+    for candidate in "$XDG_RUNTIME_DIR"/sway-ipc.*.sock; do
+        if [ -S "$candidate" ]; then
+            ipc_socket="$candidate"
+            break
+        fi
+    done
+    if [ -n "$ipc_socket" ]; then
+        inputs=$(/usr/bin/swaymsg -s "$ipc_socket" -t get_inputs -r 2>/dev/null || true)
+        if printf '%s\n' "$inputs" | grep -q '"type": "pointer"' &&
+           printf '%s\n' "$inputs" | grep -q '"type": "keyboard"'; then
+            input_ready=1
+            break
+        fi
+    fi
+    i=$((i + 1))
+    sleep 1
+done
+if [ -n "$input_ready" ]; then
+    echo "NOVA_INPUT_READY"
+else
+    echo "NOVA_INPUT_MISSING"
+fi
+
+# Prove the guest has working networking, not only a loaded driver: look for
+# a non-loopback interface with a non-link-local IPv4 address from DHCP.
+# VirtualBox's default Am79C973 NIC needs pcnet32; QEMU's default NIC needs
+# e1000/e1000e (all built in). A machine booted with no NIC prints
+# NOVA_NETWORK_MISSING and keeps running; the QEMU boot test requires READY.
+network_ready=""
+i=0
+while [ "$i" -lt 90 ]; do
+    if ! kill -0 "$sway_pid" 2>/dev/null; then
+        break
+    fi
+    for net in /sys/class/net/*; do
+        name=$(basename "$net")
+        if [ "$name" = "lo" ]; then
+            continue
+        fi
+        addr=$(ip -4 -o addr show dev "$name" 2>/dev/null |
+            awk '$4 !~ /^169\.254\./ { print $4; exit }' || true)
+        if [ -n "$addr" ]; then
+            echo "NOVA_NETWORK_READY iface=$name addr=$addr"
+            network_ready=1
+            break
+        fi
+    done
+    if [ -n "$network_ready" ]; then
+        break
+    fi
+    i=$((i + 1))
+    sleep 1
+done
+if [ -z "$network_ready" ]; then
+    echo "NOVA_NETWORK_MISSING"
 fi
 
 wait "$sway_pid"
