@@ -1,14 +1,40 @@
 # NOVA session: deliberately almost empty.
 #
-# There is no panel, no dock and no desktop icons. The session starts the
-# terminal and the AI console; everything else is created from the console and
-# activated as an extension.
+# Sway owns the screen, a top taskbar shows the workspaces and every window
+# (with minimize, maximize/restore and close controls), and the session starts
+# the terminal and the AI console. Everything else is created from the console
+# and activated as an extension.
 
 set $mod Mod4
 
 font pango:DejaVu Sans 11
 default_border pixel 1
+# Floating windows (the console's maximize and minimized windows) must stay
+# undecorated too: the taskbar is the only window chrome in this session.
+default_floating_border pixel 1
 hide_edge_borders smart
+
+# The taskbar reserves a dock strip at the top of the output. The status command
+# speaks the i3bar protocol and handles clicks for workspace switches and the
+# window buttons.
+bar {
+    id bar-0
+    mode dock
+    position top
+    height 28
+    font pango:DejaVu Sans 10
+    status_command /usr/bin/nova-bar serve
+    workspace_buttons no
+    tray_output none
+    colors {
+        background #0b0e16
+        statusline #e8edfb
+        separator #1f2638
+        focused_background #0b0e16
+        focused_statusline #e8edfb
+        focused_separator #1f2638
+    }
+}
 
 # The terminal and the AI console are the only initial windows.
 exec /usr/bin/foot
@@ -16,6 +42,10 @@ exec /usr/bin/nova-open-console
 
 bindsym $mod+Return exec /usr/bin/foot
 bindsym $mod+q kill
+bindsym $mod+f exec /usr/bin/nova-bar maximize
+bindsym $mod+m exec /usr/bin/nova-bar minimize
+bindsym $mod+Shift+m exec /usr/bin/nova-bar unminimize
+bindsym $mod+Shift+space floating toggle
 bindsym $mod+Shift+e exit
 
 bindsym $mod+1 workspace 1

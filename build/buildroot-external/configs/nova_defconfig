@@ -139,6 +139,13 @@ BR2_PACKAGE_LIBINPUT=y
 BR2_PACKAGE_LIBDRM=y
 BR2_PACKAGE_PIXMAN=y
 
+# swaybar draws the NOVA taskbar (workspaces, window controls, clock) and jq
+# lets /usr/bin/nova-bar build its i3bar JSON from `swaymsg -t get_tree`.
+# swaybar does not select jq unless bash-completion is enabled, so jq is
+# requested explicitly.
+BR2_PACKAGE_SWAY_SWAYBAR=y
+BR2_PACKAGE_JQ=y
+
 # Terminal + fonts
 BR2_PACKAGE_FOOT=y
 BR2_PACKAGE_DEJAVU=y

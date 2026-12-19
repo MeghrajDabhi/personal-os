@@ -25,7 +25,8 @@ cp -a "$ROOT/ui/console/." "$TARGET_DIR/usr/share/nova/console/"
 chmod 0644 "$TARGET_DIR"/usr/share/nova/console/*
 log "installed the console UI"
 
-chmod 0755 "$TARGET_DIR/usr/bin/nova-session" "$TARGET_DIR/usr/bin/nova-open-console"
+chmod 0755 "$TARGET_DIR/usr/bin/nova-session" "$TARGET_DIR/usr/bin/nova-open-console" "$TARGET_DIR/usr/bin/nova-bar"
+[ -f "$TARGET_DIR/usr/bin/nova-bar" ] || die "the taskbar script /usr/bin/nova-bar is missing from the overlay"
 
 # --- Firefox ---------------------------------------------------------------
 # The browser is a runtime the AI can drive (and the console's host). It is
@@ -58,6 +59,24 @@ pref("browser.shell.checkDefaultBrowser", false);
 pref("browser.startup.homepage_override.mstone", "ignore");
 pref("app.update.enabled", false);
 pref("browser.compactmode.auto.threshold", "0");
+
+// Software-rendered graphics (Mesa softpipe/kms_swrast, no GPU): prefer
+// Firefox's own software WebRender (SWGL) instead of asking llvmpipe/softpipe
+// to compile and run WebRender shaders, and spend fewer cycles on frames.
+// These are the conservative software-WebRender settings from QubesOS
+// qubes-issues#10801 and Mozilla bug 2084921; GPU-process prefs are left off.
+pref("gfx.webrender.software", true);
+pref("gfx.webrender.enable-subpixel-aa", false);
+pref("gfx.webrender.max-filter-ops-per-chain", 1);
+pref("gfx.webrender.multithreading", true);
+pref("gfx.webrender.frame-builder-thread-local-arena", true);
+pref("gfx.webrender.scene-builder-thread-local-arena", true);
+pref("gfx.webrender.worker-thread-local-arena", true);
+pref("layout.frame_rate", 15);
+pref("layers.offmainthreadcomposition.frame-rate", 15);
+pref("webgl.default-antialias", false);
+pref("general.smoothScroll", false);
+pref("general.smoothScroll.pages", false);
 EOF
 chmod 0644 "$TARGET_DIR/opt/firefox/defaults/pref/nova.js"
 log "installed Firefox first-run preferences"

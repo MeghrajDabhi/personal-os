@@ -1,9 +1,18 @@
+/* NOVA console UI.
+ *
+ * Deliberately flat: this page is rendered on software rasters (Mesa
+ * softpipe/SWGL in VirtualBox/QEMU). Blurred translucent layers, keyframe
+ * motion, shadows and eased state changes force full-surface rasterisation on
+ * every frame and made the browser lag and drop input. Keep this stylesheet
+ * free of backdrop/filter effects, shadows, keyframes, eased transitions and
+ * compositor hints.
+ */
 :root {
   color-scheme: dark;
   --bg: #07080d;
-  --panel: rgba(18, 20, 30, 0.78);
-  --panel-strong: rgba(22, 25, 38, 0.94);
-  --line: rgba(255, 255, 255, 0.08);
+  --panel: #10131d;
+  --panel-strong: #161a28;
+  --line: #252b3d;
   --text: #e8edfb;
   --muted: #98a0b8;
   --accent: #7aa2ff;
@@ -11,7 +20,7 @@
   --good: #6fe0a8;
   --warn: #f2c46d;
   --bad: #f07a7a;
-  --radius: 16px;
+  --radius: 12px;
 }
 
 * { box-sizing: border-box; }
@@ -24,36 +33,25 @@ html, body {
   font: 15px/1.5 "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .sr-only {
   position: absolute; width: 1px; height: 1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
 
-.aurora {
-  position: fixed;
-  inset: -30% -10% auto -10%;
-  height: 70vh;
-  background:
-    radial-gradient(45% 60% at 22% 30%, rgba(122, 162, 255, 0.22), transparent 70%),
-    radial-gradient(40% 55% at 78% 20%, rgba(155, 123, 255, 0.18), transparent 70%);
-  filter: blur(30px);
-  pointer-events: none;
-  animation: drift 18s ease-in-out infinite alternate;
-}
-
-@keyframes drift {
-  from { transform: translate3d(-2%, -1%, 0) scale(1); }
-  to   { transform: translate3d(2%, 2%, 0) scale(1.06); }
-}
-
 .topbar {
-  position: relative;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 18px 24px;
+  padding: 12px 20px;
+  background: var(--panel);
   border-bottom: 1px solid var(--line);
-  backdrop-filter: blur(12px);
 }
 
 .brand {
@@ -62,9 +60,8 @@ html, body {
 }
 
 .mark {
-  width: 14px; height: 14px; border-radius: 5px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  box-shadow: 0 0 18px rgba(122, 162, 255, 0.65);
+  width: 14px; height: 14px; border-radius: 4px;
+  background: var(--accent);
 }
 
 .status {
@@ -76,19 +73,18 @@ html, body {
 .dot {
   width: 8px; height: 8px; border-radius: 50%;
   background: var(--warn);
-  box-shadow: 0 0 10px currentColor;
 }
 
 .dot.ok { background: var(--good); }
 .dot.bad { background: var(--bad); }
 
 .layout {
-  position: relative;
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
-  gap: 18px;
-  padding: 18px 24px 24px;
-  height: calc(100vh - 65px);
+  gap: 16px;
+  padding: 16px 20px 20px;
 }
 
 .chat, .review {
@@ -98,7 +94,6 @@ html, body {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  backdrop-filter: blur(18px);
   overflow: hidden;
 }
 
@@ -114,24 +109,18 @@ html, body {
 .msg {
   max-width: 74ch;
   padding: 12px 16px;
-  border-radius: 14px;
+  border-radius: var(--radius);
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.03);
-  animation: enter 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  background: #141826;
 }
 
 .msg.user {
   align-self: flex-end;
-  background: linear-gradient(135deg, rgba(122, 162, 255, 0.22), rgba(155, 123, 255, 0.18));
-  border-color: rgba(122, 162, 255, 0.35);
+  background: #182541;
+  border-color: #314a86;
 }
 
 .msg p { margin: 0; white-space: pre-wrap; }
-
-@keyframes enter {
-  from { opacity: 0; transform: translateY(8px) scale(0.99); }
-  to   { opacity: 1; transform: none; }
-}
 
 .composer {
   display: flex;
@@ -139,22 +128,22 @@ html, body {
   gap: 10px;
   padding: 14px;
   border-top: 1px solid var(--line);
-  background: rgba(10, 12, 18, 0.6);
+  background: #0c0f17;
 }
 
 textarea, input, select {
   width: 100%;
   padding: 10px 12px;
   color: var(--text);
-  background: rgba(255, 255, 255, 0.04);
+  background: #0a0d15;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   font: inherit;
   resize: none;
 }
 
 textarea:focus, input:focus, select:focus {
-  outline: 2px solid rgba(122, 162, 255, 0.55);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -164,28 +153,27 @@ textarea:focus, input:focus, select:focus {
 
 button {
   font: inherit;
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 9px 16px;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
 }
-
-button:active { transform: translateY(1px) scale(0.99); }
 
 .primary {
   color: #0a0d16;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   font-weight: 600;
 }
 
+.primary:hover { background: #8fb0ff; }
+
 .ghost {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.04);
+  background: #151a28;
   border-color: var(--line);
 }
 
-.ghost:hover { background: rgba(255, 255, 255, 0.08); }
+.ghost:hover { background: #1d2334; }
 .small { padding: 6px 10px; font-size: 13px; }
 
 .review { padding: 18px; gap: 14px; overflow-y: auto; }
@@ -198,8 +186,8 @@ button:active { transform: translateY(1px) scale(0.99); }
   border: 1px solid var(--line); color: var(--muted);
 }
 
-.badge.risk-level1instant, .badge.risk-level2restart { color: var(--warn); border-color: rgba(242, 196, 109, 0.35); }
-.badge.risk-dangerous { color: var(--bad); border-color: rgba(240, 122, 122, 0.4); }
+.badge.risk-level1instant, .badge.risk-level2restart { color: var(--warn); border-color: #6a5a35; }
+.badge.risk-dangerous { color: var(--bad); border-color: #6d3a3a; }
 
 .empty p { margin: 0 0 6px; }
 .muted { color: var(--muted); }
@@ -207,8 +195,8 @@ button:active { transform: translateY(1px) scale(0.99); }
 .plan h3 { margin: 0 0 4px; font-size: 16px; }
 .changes { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
 .changes li {
-  padding: 9px 12px; border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
+  padding: 9px 12px; border-radius: 8px;
+  background: #141826;
   border: 1px solid var(--line);
   font-family: ui-monospace, "Cascadia Code", monospace;
   font-size: 13px;
@@ -225,9 +213,9 @@ button:active { transform: translateY(1px) scale(0.99); }
   font-family: ui-monospace, "Cascadia Code", monospace;
   font-size: 12.5px;
   color: var(--muted);
-  background: rgba(0, 0, 0, 0.35);
+  background: #0a0d15;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
 }
 
 .output.small { max-height: 140px; font-size: 12px; }
@@ -243,10 +231,9 @@ dialog {
   color: var(--text);
   width: min(640px, 92vw);
   padding: 22px;
-  backdrop-filter: blur(20px);
 }
 
-dialog::backdrop { background: rgba(3, 4, 8, 0.72); backdrop-filter: blur(4px); }
+dialog::backdrop { background: rgba(3, 4, 8, 0.72); }
 dialog h2 { margin: 0 0 6px; }
 
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
@@ -257,6 +244,7 @@ dialog h2 { margin: 0 0 6px; }
 .error { color: var(--bad); margin: 10px 0 0; }
 
 @media (max-width: 900px) {
-  .layout { grid-template-columns: 1fr; height: auto; }
+  body { display: block; height: auto; overflow: auto; }
+  .layout { grid-template-columns: 1fr; }
   .chat { min-height: 60vh; }
 }

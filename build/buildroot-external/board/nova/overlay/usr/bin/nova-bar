@@ -1,0 +1,426 @@
+#!/bin/bash
+# NOVA taskbar: an i3bar-protocol status command for swaybar plus the same
+# window actions as a CLI (used by sway keybindings and by the boot test).
+#
+# Sway has no built-in titlebars in this session, so windows get three
+# controls in the bar instead: minimize (move to the scratchpad and keep a
+# clickable entry), maximize/restore (float over the area below the bar; never
+# a compositor fullscreen, which would cover the bar) and close. State is kept
+# in sway marks so it travels with the container:
+#   __nova_min          hidden in the scratchpad by nova-bar
+#   __nova_max          logically maximized by nova-bar
+#   __nova_saved_float  the window was floating before it was minimized/maximized
+# The original floating geometry is saved under $XDG_RUNTIME_DIR/nova-bar so an
+# unmaximized floating window returns to the size and place it had.
+set -u
+
+JQ_BIN="${NOVA_BAR_JQ:-jq}"
+SWAYMSG_BIN="${NOVA_BAR_SWAYMSG:-swaymsg}"
+STATE_DIR="${XDG_RUNTIME_DIR:-/run/nova}/nova-bar"
+SOCK=""
+
+JQ_LIB=$(cat <<'JQ'
+def isview: (.type == "con" or .type == "floating_con") and (.pid != null) and ((.app_id != null) or (.window != null));
+def windows_in($ws):
+  [ $ws | .. | objects | select(isview)
+    | {
+        id: .id,
+        title: ((.name // "") | gsub("[\\r\\n\\t]"; " ")),
+        focused: (.focused // false),
+        floating: (.floating == "user_on"),
+        min: ((((.marks // []) | index("__nova_min")) != null) or ($ws.name == "__i3_scratch")),
+        max: (((.marks // []) | index("__nova_max")) != null),
+        saved_float: (((.marks // []) | index("__nova_saved_float")) != null),
+        ws_id: $ws.id,
+        ws_name: ($ws.name // ""),
+        ws_num: ($ws.num // 0),
+        rect_x: (.rect.x // 0),
+        rect_y: (.rect.y // 0),
+        rect_w: (.rect.width // 0),
+        rect_h: (.rect.height // 0),
+        ws_x: ($ws.rect.x // 0),
+        ws_y: ($ws.rect.y // 0)
+      }
+  ];
+def all_workspaces: [ .. | objects | select(.type? == "workspace") ];
+JQ
+)
+
+JQ_RENDER=$(cat <<'JQ'
+def block($text; $name; $fg; $bg):
+  ({full_text: $text, markup: "none", separator: false, separator_block_width: 0, color: $fg, background: $bg}
+    + (if $name == "" then {} else {name: $name} end));
+def trunc($s; $n): if ($s | length) > $n then ($s[0:($n-1)] + "…") else $s end;
+def spacer: block(" "; ""; "#98a0b8"; "#0b0e16");
+. as $root
+| ([ $root | .. | objects | select(.type? == "output" and (.name? // "") != "__i3") | .focus[]? ]) as $focused_ws
+| ([ $root | .. | objects | select(.type? == "workspace" and .output != null) ] | sort_by((.num // 9999), .name)) as $wss
+| ([ $root | .. | objects | select(.type? == "workspace" and .name? == "__i3_scratch") ]) as $scratch
+| ([ $wss[] as $ws | windows_in($ws)[] ] + [ $scratch[] as $ws | windows_in($ws)[] ]) as $wins
+| (
+    ([ $wss[] as $ws
+       | (($focused_ws | index($ws.id)) != null) as $foc
+       | if $ws.urgent then
+           block(" \($ws.name) "; "ws:\($ws.id)"; "#0a0d16"; "#f2c46d")
+         elif $foc then
+           block(" \($ws.name) "; "ws:\($ws.id)"; "#0a0d16"; "#7aa2ff")
+         else
+           block(" \($ws.name) "; "ws:\($ws.id)"; "#a7b0c8"; "#182036")
+         end
+    ])
+    + [ spacer ]
+    + [ $wins[] as $w
+        | (
+            block(
+              " " + (if $w.min then "▸ " else "" end) + trunc($w.title; 24) + " ";
+              "focus:\($w.id)";
+              (if $w.focused and ($w.min | not) then "#ffffff" elif $w.min then "#8790a6" else "#dbe2f4" end);
+              (if $w.focused and ($w.min | not) then "#2a4274" elif $w.min then "#0f131f" else "#151b2c" end)
+            ),
+            block(
+              " – ";
+              "min:\($w.id)";
+              (if $w.min then "#4b5469" else "#c3cde6" end);
+              "#1d2538"
+            ),
+            block(
+              (if $w.max then " ▣ " else " □ " end);
+              "max:\($w.id)";
+              (if $w.max then "#ffffff" else "#c3cde6" end);
+              (if $w.max then "#2a4274" else "#1d2538" end)
+            ),
+            block(
+              " × ";
+              "close:\($w.id)";
+              "#ff9a9a";
+              "#3a1d24"
+            ),
+            spacer
+          )
+      ]
+    + [ block(" \($clock) "; ""; "#e8edfb"; "#0b0e16") ]
+  )
+JQ
+)
+
+find_sock() {
+  local dir="${XDG_RUNTIME_DIR:-/run/nova}" s
+  if [ -n "${SWAYSOCK:-}" ] && [ -S "$SWAYSOCK" ]; then
+    printf '%s\n' "$SWAYSOCK"
+    return 0
+  fi
+  for s in "$dir"/sway-ipc.*.sock; do
+    if [ -S "$s" ]; then
+      printf '%s\n' "$s"
+      return 0
+    fi
+  done
+  return 1
+}
+
+init_sock() {
+  SOCK=$(find_sock) || return 1
+  return 0
+}
+
+get_tree() {
+  "$SWAYMSG_BIN" -s "$1" -r -t get_tree 2>/dev/null
+}
+
+run_cmd() {
+  "$SWAYMSG_BIN" -s "$SOCK" -q "$1" >/dev/null 2>&1
+}
+
+validate_id() {
+  case "${1:-}" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  return 0
+}
+
+view_json() {
+  printf '%s' "$1" | "$JQ_BIN" -c --argjson id "$2" "$JQ_LIB"'
+    [ all_workspaces[] as $ws | windows_in($ws)[] | select(.id == $id) ][0] // empty
+  ' 2>/dev/null
+}
+
+focused_id() {
+  printf '%s' "$1" | "$JQ_BIN" -r "$JQ_LIB"'
+    [ all_workspaces[] as $ws | windows_in($ws)[] | select(.focused) | .id ][0] // empty
+  ' 2>/dev/null
+}
+
+last_minimized_id() {
+  printf '%s' "$1" | "$JQ_BIN" -r "$JQ_LIB"'
+    [ all_workspaces[] as $ws | windows_in($ws)[] | select(.min) | .id ] | last // empty
+  ' 2>/dev/null
+}
+
+save_geom() {
+  local id="$1" tree="$2" vals
+  vals=$(printf '%s' "$tree" | "$JQ_BIN" -r --argjson id "$id" "$JQ_LIB"'
+    [ all_workspaces[] as $ws | windows_in($ws)[] | select(.id == $id)
+      | {x: ((.rect_x - .ws_x) | floor), y: ((.rect_y - .ws_y) | floor),
+         w: (.rect_w | floor), h: (.rect_h | floor)} ][0] // empty
+    | "\(.x) \(.y) \(.w) \(.h)"
+  ' 2>/dev/null)
+  [[ "$vals" =~ ^-?[0-9]+[[:space:]]+-?[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+$ ]] || return 1
+  mkdir -p "$STATE_DIR" || return 1
+  printf '%s\n' "$vals" > "$STATE_DIR/geom-$id"
+}
+
+restore_geom_cmd() {
+  local id="$1" file="$STATE_DIR/geom-$id" x y w h
+  [ -r "$file" ] || return 1
+  read -r x y w h < "$file" || return 1
+  [[ "$x" =~ ^-?[0-9]+$ && "$y" =~ ^-?[0-9]+$ && "$w" =~ ^[0-9]+$ && "$h" =~ ^[0-9]+$ ]] || return 1
+  [ "$w" -ge 20 ] && [ "$h" -ge 20 ] || return 1
+  run_cmd "[con_id=$id] resize set ${w} px ${h} px, move position ${x} ${y}"
+}
+
+mark_add() {
+  run_cmd "[con_id=$1] mark --add $2"
+}
+
+mark_remove() {
+  run_cmd "[con_id=$1] unmark $2"
+}
+
+window_flags() {
+  printf '%s' "$1" | "$JQ_BIN" -r '[.min, .floating, .max, .saved_float] | @tsv' 2>/dev/null
+}
+
+action_minimize() {
+  local id="${1:-}" tree view flags
+  local min floating max saved_float
+  init_sock || return 1
+  tree=$(get_tree "$SOCK") || return 1
+  [ -n "$tree" ] || return 1
+  if [ -z "$id" ]; then id=$(focused_id "$tree"); fi
+  validate_id "$id" || return 1
+  view=$(view_json "$tree" "$id")
+  [ -n "$view" ] || return 1
+  flags=$(window_flags "$view")
+  IFS=$'\t' read -r min floating max saved_float <<< "$flags"
+  [ "$min" = "true" ] && return 0
+
+  # Remember the pre-maximize state before moving the window to the scratchpad.
+  if [ "$max" != "true" ]; then
+    if [ "$floating" = "true" ]; then
+      save_geom "$id" "$tree" || true
+      mark_add "$id" __nova_saved_float || return 1
+    else
+      mark_remove "$id" __nova_saved_float || true
+    fi
+  fi
+  run_cmd "[con_id=$id] mark --add __nova_min, move scratchpad"
+}
+
+action_maximize() {
+  local id="${1:-}" tree view flags
+  local min floating max saved_float
+  init_sock || return 1
+  tree=$(get_tree "$SOCK") || return 1
+  [ -n "$tree" ] || return 1
+  if [ -z "$id" ]; then id=$(focused_id "$tree"); fi
+  validate_id "$id" || return 1
+  view=$(view_json "$tree" "$id")
+  [ -n "$view" ] || return 1
+  flags=$(window_flags "$view")
+  IFS=$'\t' read -r min floating max saved_float <<< "$flags"
+
+  if [ "$max" = "true" ]; then
+    if [ "$min" = "true" ]; then
+      # Still hidden in the scratchpad: the geometry is applied on restore.
+      mark_remove "$id" __nova_max || return 1
+      return 0
+    fi
+    if [ "$saved_float" = "true" ]; then
+      restore_geom_cmd "$id" || true
+      mark_remove "$id" __nova_max || true
+      mark_remove "$id" __nova_saved_float || true
+      rm -f "$STATE_DIR/geom-$id"
+    else
+      run_cmd "[con_id=$id] floating disable"
+      mark_remove "$id" __nova_max || true
+      mark_remove "$id" __nova_saved_float || true
+    fi
+    return 0
+  fi
+
+  if [ "$min" = "false" ]; then
+    if [ "$floating" = "true" ]; then
+      save_geom "$id" "$tree" || true
+      run_cmd "[con_id=$id] mark --add __nova_saved_float, mark --add __nova_max, resize set 100 ppt 100 ppt, move position 0 0"
+    else
+      mark_remove "$id" __nova_saved_float || true
+      run_cmd "[con_id=$id] mark --add __nova_max, floating enable, resize set 100 ppt 100 ppt, move position 0 0"
+    fi
+  else
+    # Maximizing a minimized window is a logical state until it is restored.
+    # Keep the geometry saved before it was hidden: the hidden container's
+    # rectangle is already the maximized one, not the user's floating size.
+    if [ "$saved_float" = "true" ] && [ ! -f "$STATE_DIR/geom-$id" ]; then
+      save_geom "$id" "$tree" || true
+    fi
+    mark_add "$id" __nova_max
+  fi
+}
+
+action_restore() {
+  local id="${1:-}" tree view flags
+  local min floating max saved_float
+  init_sock || return 1
+  tree=$(get_tree "$SOCK") || return 1
+  [ -n "$tree" ] || return 1
+  if [ -z "$id" ]; then id=$(last_minimized_id "$tree"); fi
+  [ -n "$id" ] || return 1
+  validate_id "$id" || return 1
+  view=$(view_json "$tree" "$id")
+  [ -n "$view" ] || return 1
+  flags=$(window_flags "$view")
+  IFS=$'\t' read -r min floating max saved_float <<< "$flags"
+
+  if [ "$min" != "true" ]; then
+    run_cmd "[con_id=$id] focus"
+    return 0
+  fi
+
+  run_cmd "[con_id=$id] scratchpad show" || return 1
+
+  if [ "$max" = "true" ]; then
+    run_cmd "[con_id=$id] floating enable, resize set 100 ppt 100 ppt, move position 0 0"
+    mark_remove "$id" __nova_min || true
+  elif [ "$saved_float" = "true" ]; then
+    restore_geom_cmd "$id" || true
+    rm -f "$STATE_DIR/geom-$id"
+    mark_remove "$id" __nova_min || true
+    mark_remove "$id" __nova_saved_float || true
+  else
+    run_cmd "[con_id=$id] floating disable"
+    mark_remove "$id" __nova_min || true
+    mark_remove "$id" __nova_saved_float || true
+  fi
+  run_cmd "[con_id=$id] focus"
+  return 0
+}
+
+action_focus() {
+  local id="${1:-}" tree view min
+  init_sock || return 1
+  tree=$(get_tree "$SOCK") || return 1
+  [ -n "$tree" ] || return 1
+  if [ -z "$id" ]; then id=$(focused_id "$tree"); fi
+  validate_id "$id" || return 1
+  view=$(view_json "$tree" "$id")
+  [ -n "$view" ] || return 1
+  min=$(printf '%s' "$view" | "$JQ_BIN" -r '.min' 2>/dev/null)
+  if [ "$min" = "true" ]; then
+    action_restore "$id"
+  else
+    run_cmd "[con_id=$id] focus"
+  fi
+}
+
+action_close() {
+  local id="${1:-}" tree
+  init_sock || return 1
+  tree=$(get_tree "$SOCK") || return 1
+  [ -n "$tree" ] || return 1
+  if [ -z "$id" ]; then id=$(focused_id "$tree"); fi
+  validate_id "$id" || return 1
+  run_cmd "[con_id=$id] kill"
+  rm -f "$STATE_DIR/geom-$id"
+}
+
+action_workspace() {
+  local wsid="${1:-}" tree name
+  init_sock || return 1
+  validate_id "$wsid" || return 1
+  tree=$(get_tree "$SOCK") || return 1
+  name=$(printf '%s' "$tree" | "$JQ_BIN" -r --argjson id "$wsid" "$JQ_LIB"'
+    [ all_workspaces[] | select(.id == $id) | .name ][0] // empty
+  ' 2>/dev/null)
+  [ -n "$name" ] || return 1
+  run_cmd "workspace $name"
+}
+
+handle_click() {
+  local line="$1" name
+  line="${line%$'\r'}"
+  line="${line#,}"
+  line="${line#[}"
+  line="${line%]}"
+  line="${line#"${line%%[![:space:]]*}"}"
+  case "$line" in
+    \{*\}) ;;
+    *) return 0 ;;
+  esac
+  name=$(printf '%s' "$line" | "$JQ_BIN" -r 'select((.button // 1) == 1) | .name // empty' 2>/dev/null)
+  [ -n "$name" ] || return 0
+  case "$name" in
+    ws:*) action_workspace "${name#ws:}" || true ;;
+    focus:*) action_focus "${name#focus:}" || true ;;
+    min:*) action_minimize "${name#min:}" || true ;;
+    max:*) action_maximize "${name#max:}" || true ;;
+    close:*) action_close "${name#close:}" || true ;;
+  esac
+}
+
+serve() {
+  local tree blocks clock last="" next_render=0 now rc line sock announced=0
+  # i3bar protocol: one header line, then an infinite JSON array of status rows.
+  printf '{"version":1,"click_events":true}\n[\n'
+  # Boot-test evidence: the taskbar's status command really started and then
+  # produced a status row from the live sway tree.
+  printf 'NOVA_BAR_STATUS_STARTED\n' > /dev/console 2>/dev/null || true
+  while :; do
+    now=$SECONDS
+    if [ "$now" -ge "$next_render" ]; then
+      next_render=$((now + 1))
+      sock=$(find_sock) || sock=""
+      if [ -n "$sock" ]; then
+        SOCK=$sock
+        tree=$(get_tree "$SOCK") || tree=""
+        if [ -n "$tree" ]; then
+          clock=$(date +%H:%M)
+          blocks=$(printf '%s' "$tree" | "$JQ_BIN" -c --arg clock "$clock" "$JQ_LIB
+$JQ_RENDER" 2>/dev/null) || blocks=""
+          if [ -n "$blocks" ] && [ "$blocks" != "$last" ]; then
+            last=$blocks
+            printf '%s,\n' "$blocks"
+            if [ "$announced" -eq 0 ]; then
+              announced=1
+              printf 'NOVA_BAR_RENDERED\n' > /dev/console 2>/dev/null || true
+            fi
+          fi
+        fi
+      fi
+    fi
+    IFS= read -r -t 0.25 line
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+      handle_click "$line" || true
+      next_render=0
+    elif [ "$rc" -le 128 ]; then
+      # stdin closed with swaybar; do not spin.
+      exit 0
+    fi
+  done
+}
+
+usage() {
+  printf 'usage: nova-bar [serve | minimize [id] | unminimize [id] | maximize [id] | focus [id] | close [id]]\n' >&2
+}
+
+case "${1:-serve}" in
+  serve) serve ;;
+  minimize|min) action_minimize "${2:-}"; exit $? ;;
+  unminimize|restore) action_restore "${2:-}"; exit $? ;;
+  maximize|max) action_maximize "${2:-}"; exit $? ;;
+  focus) action_focus "${2:-}"; exit $? ;;
+  close) action_close "${2:-}"; exit $? ;;
+  workspace) action_workspace "${2:-}"; exit $? ;;
+  -h|--help|help) usage; exit 0 ;;
+  *) usage; exit 2 ;;
+esac

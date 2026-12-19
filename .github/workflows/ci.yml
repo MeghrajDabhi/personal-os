@@ -84,6 +84,7 @@ jobs:
             tests/build/check_generated_config.py \
             tests/build/check_grub_embedded.py \
             tests/build/check_kernel_config.py \
+            tests/build/check_nova_desktop.py \
             tests/build/check_runtime_state.py \
             tests/iso/check_iso_layout.py \
             tests/iso/smoke_make_iso.py \
@@ -95,6 +96,9 @@ jobs:
 
       - name: /run state is not owned by a restarted unit
         run: python tests/build/check_runtime_state.py
+
+      - name: NOVA desktop taskbar, window controls and flat console checks
+        run: python tests/build/check_nova_desktop.py
 
       - name: ISO assembly smoke test (fake payloads, real xorriso)
         run: python tests/iso/smoke_make_iso.py
@@ -113,6 +117,7 @@ jobs:
           bash -n build/buildroot-external/board/nova/post-build.sh
           bash -n build/buildroot-external/board/nova/overlay/usr/bin/nova-session
           bash -n build/buildroot-external/board/nova/overlay/usr/bin/nova-open-console
+          bash -n build/buildroot-external/board/nova/overlay/usr/bin/nova-bar
           bash -n build/buildroot-external/board/nova/overlay/usr/bin/nova-wifi
 
       - name: Scripts that make executes directly must be executable in git
@@ -128,6 +133,7 @@ jobs:
             build/buildroot-external/board/nova/post-build.sh \
             build/buildroot-external/board/nova/overlay/usr/bin/nova-session \
             build/buildroot-external/board/nova/overlay/usr/bin/nova-open-console \
+            build/buildroot-external/board/nova/overlay/usr/bin/nova-bar \
             build/buildroot-external/board/nova/overlay/usr/bin/nova-wifi
           do
             mode=$(git ls-files -s "$f" | cut -d' ' -f1)

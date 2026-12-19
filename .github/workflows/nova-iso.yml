@@ -55,6 +55,7 @@ jobs:
             build/buildroot-external/board/nova/post-build.sh \
             build/buildroot-external/board/nova/overlay/usr/bin/nova-session \
             build/buildroot-external/board/nova/overlay/usr/bin/nova-open-console \
+            build/buildroot-external/board/nova/overlay/usr/bin/nova-bar \
             build/buildroot-external/board/nova/overlay/usr/bin/nova-wifi \
             build/iso/make-iso.sh \
             build/nova/fetch-firefox.sh \
@@ -158,6 +159,52 @@ jobs:
           grep -q 'termsofuse.bypassNotification", true' "$prefs"
           grep -q 'browser.preonboarding.enabled", false' "$prefs"
           grep -q 'browser.aboutwelcome.enabled", false' "$prefs"
+          grep -q 'gfx.webrender.software", true' "$prefs"
+          grep -q 'gfx.webrender.max-filter-ops-per-chain", 1' "$prefs"
+          grep -q 'layout.frame_rate", 15' "$prefs"
+          grep -q 'general.smoothScroll", false' "$prefs"
+
+      - name: Assert the taskbar, window controls and flat console are in the image
+        run: |
+          set -euo pipefail
+          root=build/output-nova/target
+          test -x "$root/usr/bin/nova-bar"
+          test -x "$root/bin/bash" || test -x "$root/usr/bin/bash"
+          test -x "$root/usr/bin/swaybar" || test -x "$root/bin/swaybar"
+          test -x "$root/usr/bin/jq" || test -x "$root/bin/jq"
+
+          sway="$root/etc/sway/config"
+          grep -q 'status_command /usr/bin/nova-bar serve' "$sway"
+          grep -q 'workspace_buttons no' "$sway"
+          grep -q 'default_floating_border pixel 1' "$sway"
+          grep -q 'bindsym \$mod+m exec /usr/bin/nova-bar minimize' "$sway"
+          grep -q 'bindsym \$mod+Shift+m exec /usr/bin/nova-bar unminimize' "$sway"
+          grep -q 'bindsym \$mod+f exec /usr/bin/nova-bar maximize' "$sway"
+
+          console="$root/usr/share/nova/console"
+          python3 - "$console/style.css" "$console/index.html" <<'PY'
+          import re, sys
+          from pathlib import Path
+          css = Path(sys.argv[1]).read_text(encoding="utf-8")
+          html = Path(sys.argv[2]).read_text(encoding="utf-8")
+          stripped = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+          forbidden = {
+              "backdrop-filter": r"backdrop-filter\s*:",
+              "filter": r"(?<![-\w])filter\s*:",
+              "box-shadow": r"box-shadow\s*:",
+              "animation": r"animation(?:-name)?\s*:",
+              "keyframes": r"@keyframes",
+              "transition": r"transition(?:-property)?\s*:",
+              "will-change": r"will-change\s*:",
+          }
+          bad = [name for name, pattern in forbidden.items() if re.search(pattern, stripped)]
+          if bad:
+              sys.exit(f"software-rendering CSS regressions: {', '.join(bad)}")
+          if "aurora" in css.lower() or "aurora" in html.lower():
+              sys.exit("animated aurora layer must stay removed")
+          if 'id="composer"' not in html or 'id="input"' not in html:
+              sys.exit("console composer markup is missing")
+          PY
 
       - name: Assert networking and Wi-Fi support are in the image
         run: |
@@ -228,6 +275,8 @@ jobs:
             --extra-marker NOVA_WAYLAND_READY \
             --extra-marker NOVA_INPUT_READY \
             --extra-marker NOVA_NETWORK_READY \
+            --extra-marker NOVA_BAR_STATUS_STARTED \
+            --extra-marker NOVA_BAR_RENDERED \
             --extra-marker NOVA_TERMINAL_WINDOW \
             --extra-marker NOVA_CONSOLE_WINDOW_MAPPED \
             --extra-marker NOVA_CONSOLE_PAGE_READY \
