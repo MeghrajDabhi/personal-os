@@ -352,3 +352,152 @@ until about 497 seconds, longer than the 120-second title wait in
 seconds for the `NOVA` window title so the QEMU test can observe the page
 instead of reporting a false `NOVA_CONSOLE_PAGE_MISSING`; the VirtualBox
 artifact above was built before that wait-only change and does not include it.
+
+## Input devices need the libinput backend listed in `WLR_BACKENDS`
+
+wlroots compiles and starts only the backends named in `WLR_BACKENDS`.
+`nova-session` exported `WLR_BACKENDS=drm`: sway created the KMS/GLES2
+renderer and mapped windows, but no libinput backend was ever built. The
+kernel had `/dev/input/event*` devices and udev populated `/dev/input/by-id`,
+yet sway's seat had no pointer or keyboard, so the pointer did not move and
+typing did nothing while the desktop still appeared. On the `ed182d0` ISO,
+`swaymsg -t get_inputs -r` returned `[]`.
+
+The committed `nova-session` exports `WLR_BACKENDS=drm,libinput`. After the
+Wayland socket exists it polls sway IPC `get_inputs` for up to 30 seconds and
+prints `NOVA_INPUT_READY` only when the JSON contains both
+`"type": "pointer"` and `"type": "keyboard"`; otherwise it prints
+`NOVA_INPUT_MISSING`. The QEMU boot test requires `NOVA_INPUT_READY`.
+
+Run `50295852644` (commit `0ec2c18`) printed `NOVA_INPUT_READY` in both boots:
+
+- QEMU/OVMF with bochs graphics (`--accel tcg --vga std`), in the CI boot
+  test's `serial-normal.log`.
+- A fresh VirtualBox 7.2.24 VM with EFI64, VMSVGA and PS/2 keyboard and
+  mouse (`--mouse ps2 --keyboard ps2`).
+
+The VirtualBox boot also proved keyboard events end to end. Sending
+Super+Return with `VBoxManage controlvm ... keyboardputscancode` opened a new
+foot window through sway's `bindsym $mod+Return exec /usr/bin/foot`. Typing
+`nova-wifi status` and `ip -4 -o addr show` with `keyboardputstring` plus
+Return displayed their output in that window. The screenshot captured at 127
+seconds showed the original terminal, the NOVA console UI in Firefox and the
+new terminal with those commands and their answers.
+
+## VirtualBox's Am79C973 NIC needs pcnet32; VirtualBox does not emulate Wi-Fi
+
+The `ed182d0` NOVA ISO from run `50012351329` had only `lo` (and `sit0`) in a
+VirtualBox VM with the Am79C973 (PCnet-FAST III) NIC: the kernel fragment
+enabled `e1000`/`e1000e` for QEMU but not `CONFIG_PCNET32`. The fragment now
+builds `CONFIG_PCNET32=y` (and `CONFIG_VMXNET3=m`). `nova-session` polls for up
+to 90 seconds for a non-`lo` interface with a non-link-local IPv4 address and
+prints `NOVA_NETWORK_READY iface=<name> addr=<cidr>`; if none appears it
+prints `NOVA_NETWORK_MISSING`. The QEMU boot test requires the READY marker.
+
+On the `0ec2c18` ISO:
+
+- VirtualBox 7.2.24 with `--nic1 nat --nictype1 Am79C973` logged
+  `pcnet32: PCnet/FAST III 79C973`, `enp0s3: link up, 100Mbps, full-duplex`
+  and `NOVA_NETWORK_READY iface=enp0s3 addr=10.0.2.15/24`; `ip -4 -o addr
+  show` in the guest listed `enp0s3 inet 10.0.2.15/24 ... dynamic`.
+- QEMU CI boot (`e1000e`) logged `NOVA_NETWORK_READY iface=enp0s2
+  addr=10.0.2.15/24`.
+
+VirtualBox does not emulate a Wi-Fi adapter and cannot pass the host's
+integrated wireless card into a guest (the development machine has an
+integrated Intel Wi-Fi 6E AX211, not a removable PCI card). Inside VirtualBox
+use the emulated wired NIC on NAT or bridged networking; there is no Wi-Fi to
+configure in the VM. The `nova-wifi` "no interface found" message states this.
+
+### Wi-Fi support for physical hardware
+
+The Wi-Fi stack in the image is for real adapters:
+
+- `kernel.fragment` builds `cfg80211`/`mac80211` and chipset drivers as
+  modules: Intel `iwlwifi` with `iwlmvm` and `iwlmld` (AX2xx/AX211 Wi-Fi 6/6E
+  and Wi-Fi 7), Realtek `rtw88` (`8822BE/BU/CE/CU`, `8723DE/DU`,
+  `8821CE/CU/AU`, `8812AU`, `8814AE/AU`) and `rtw89` (`8851BE/BU`,
+  `8852AE/AU/BE/BU/BTE/CE/CU`, `8922AE`), MediaTek `mt7921e/u`, `mt7925e/u`,
+  `mt76x2e/u`, `mt76x0e/u` and `mt7601u`, Qualcomm Atheros `ath9k` (PCI and
+  `ath9k_htc`), `ath10k` PCI, and Broadcom `brcmfmac` (PCIe and USB).
+- `nova_defconfig` enables `linux-firmware` options for every one of those
+  families plus `wireless-regdb` (`regulatory.db`), and builds
+  `wpa_supplicant` 2.11 with nl80211, `wpa_cli`, `wpa_passphrase` and the WPA3
+  options (`SAE`, `OWE`, `DPP`, `SUITEB`). `board/nova/busybox.fragment`
+  enables BusyBox's `rfkill` applet.
+- `30-wireless.network` matches `Type=wlan` and runs DHCP through
+  `systemd-networkd` once associated. `nova-wifi` (in the NOVA image) manages
+  a private `wpa_supplicant` under `/run/nova-wifi` (stop stock
+  `wpa_supplicant.service`, unblock the radio, scan with `iw scan`, join
+  WPA/WPA2/WPA3-Personal or open networks, wait for IPv4). Commands:
+  `nova-wifi list`, `nova-wifi status`, `nova-wifi connect SSID [PASSWORD]`,
+  `nova-wifi disconnect`.
+
+Run `50295852644` asserted before boot that the target contained `nova-wifi`,
+`iw`, `ip`, `wpa_supplicant`, `wpa_cli`, `wpa_passphrase`,
+`30-wireless.network`, a BusyBox `.config` with `CONFIG_RFKILL=y`, and the
+firmware files `regulatory.db`, `intel/iwlwifi/iwlwifi-ty-a0-gf-a0*.ucode`,
+`iwlwifi-cc-a0-*.ucode`, `iwlwifi-Qu-*.ucode`, `rtw88/rtw8822b_fw.bin`,
+`rtw89/rtw8852c_fw.bin`, MediaTek MT7961/MT7922/MT7925 RAM code files,
+`ath10k/QCA6174`, `ath10k/QCA9377`, `ath9k_htc/htc_9271-*.fw` and
+`brcm/brcmfmac43*.bin`. `nova-wifi` was also stub-tested (scan parsing, status,
+short passphrase rejection, missing-interface message) and run in the
+VirtualBox guest: `nova-wifi status` printed "Wi-Fi: no interface found" and
+the VirtualBox explanation, while `ip` showed `enp0s3` with DHCP.
+
+Real Wi-Fi association was not exercised: VirtualBox has no emulated Wi-Fi
+device and the development host's wireless card cannot be attached to it, so
+actual radio firmware loading, scanning and WPA/WPA3 joining still need a boot
+on physical hardware with a supported adapter.
+
+### `0ec2c18` ISO verification (run `50295852644`)
+
+The artifact installed as `NOVA-ISO/NOVA-OS.iso` is from successful Actions
+run `50295852644` (commit `0ec2c18`): 303,118,336 bytes, SHA-256
+`fe63ff22992637f192a22df7b89ce8b0db6850b2ba08362401f035d9d6a17f0b` (the
+included `NOVA-OS.iso.sha256` matches). The run passed the generated-config
+assertions, kernel fragment check, firmware/network presence assertions and the
+QEMU boot test.
+
+That ISO was booted in VirtualBox 7.2.24 with EFI64, 4096 MB RAM, 2 CPUs,
+VMSVGA with 128 MB video memory, an Am79C973 NIC on NAT, PS/2 input and a UART
+file. The serial log recorded:
+
+```
+NOVA_SESSION_STARTING
+NOVA_DRM_READY
+NOVA_DRM_DRIVER driver=vmwgfx
+PERSONALOS_BOOT_OK mode=normal
+NOVA_WAYLAND_READY socket=wayland-1
+NOVA_INPUT_READY
+NOVA_NETWORK_READY iface=enp0s3 addr=10.0.2.15/24
+NOVA_TERMINAL_WINDOW
+nova-ai: GET / -> 200
+nova-ai: GET /style.css -> 200
+nova-ai: GET /app.js -> 200
+nova-ai: GET /api/status -> 200
+nova-ai: GET /api/snapshots -> 200
+NOVA_CONSOLE_WINDOW_MAPPED pid=242
+NOVA_CONSOLE_PAGE_READY
+NOVA_CONSOLE_ALIVE pid=242
+```
+
+`NOVA_CONSOLE_ALIVE` arrived at 100 seconds. The first screenshots (60, 90 and
+120 seconds) still showed Firefox's white loading page with "Waiting for
+127.0.0.1...", because Firefox parses the title before its first painted
+frame. By 127 seconds the NOVA console UI was fully visible beside the
+terminal (NOVA header, provider prompt, request box, Pending change and
+History panels) and the injected-keyboard test had opened the extra terminal
+described above. The console stayed displayed through the 360-second
+screenshot. VirtualBox still logged 12 lines of `connector Virtual-1: Atomic
+commit failed: Device or resource busy` / `Page-flip failed on output
+Virtual-1` during the run; they were noisy but did not prevent painting or
+keyboard input.
+
+The CI boot test's QEMU screenshot has a similar timing limit that is more
+visible under TCG: `NOVA_CONSOLE_ALIVE` appeared at about 96 seconds and the
+screenshot taken immediately afterwards shows the terminal and Firefox still
+on its white "Waiting for 127.0.0.1..." page, even though the same boot then
+served `/style.css` and `/app.js`. This is the test's screenshot being
+requested before the software-rendered first paint; the VirtualBox boot above
+shows the console UI painted.
